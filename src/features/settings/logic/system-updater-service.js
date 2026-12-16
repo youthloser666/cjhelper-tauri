@@ -3,10 +3,10 @@
  *
  * @param {string} [currentVersion]
  */
-export function createInitialUpdaterState(currentVersion = '2.0.4') {
+export function createInitialUpdaterState(currentVersion = '2.0.5') {
   return {
     status: 'idle',
-    currentVersion: String(currentVersion || '2.0.4'),
+    currentVersion: String(currentVersion || '2.0.5'),
     availableVersion: null,
     statusMessage: 'Click button below to check for updates',
     tone: 'neutral',

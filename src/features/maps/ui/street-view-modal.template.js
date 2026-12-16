@@ -22,6 +22,8 @@ export function renderStreetViewModal() {
           <button type="button" id="btn-sv-open-external" class="tbtn-p">Open in Browser ↗</button>
         </div>
 
+        <div id="sv-fallback-notice" class="sv-notice-banner hidden" role="status"></div>
+
         <div class="sv-iframe-wrap">
           <iframe
             id="sv-iframe"
@@ -35,8 +37,11 @@ export function renderStreetViewModal() {
             Memuat tampilan Street View...
           </div>
           <div id="sv-iframe-error" class="sv-iframe-overlay hidden">
-            <span>Preview embed tidak tersedia untuk koordinat ini.</span>
-            <button type="button" id="btn-sv-error-external" class="tbtn-p">Buka di Google Maps Browser ↗</button>
+            <span>Street View tidak tersedia dalam radius 500 m dari koordinat ini.</span>
+            <div class="sv-overlay-actions">
+              <button type="button" id="btn-sv-fallback-sat" class="tbtn-clr">Tampilkan Satellite View</button>
+              <button type="button" id="btn-sv-error-external" class="tbtn-p">Buka di Google Maps Browser ↗</button>
+            </div>
           </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
   loadBroadcastLogs,
 } from '../logic/broadcast-log-service.js';
 import { generateShareBroadcastMessage } from '../logic/te-message-generator.js';
+import { resolveBroadcastStatuses } from '../../remarks/logic/remark-override-service.js';
 import {
   WA_POLL_INTERVALS,
   createWaSessionPoller,
@@ -123,8 +124,12 @@ export function mountWhatsAppBroadcastView({
 
   async function generateSharePreview() {
     try {
-      const statuses = await tauriBridge.checkSiteStatus();
       const state = appStore.getState();
+      const statuses = await resolveBroadcastStatuses({
+        statusData: state.statusData,
+        storageAdapter,
+        fetchRawStatuses: () => tauriBridge.checkSiteStatus(),
+      });
       const formatConfig = loadFormatConfig(storageAdapter, 'bc');
       const waText = generateShareBroadcastMessage(statuses, {
         region: waRegion,
@@ -408,6 +413,12 @@ export function mountWhatsAppBroadcastView({
     renderWaTargets(groups || []);
   });
 
+  const unsubStatusData = appStore.subscribe('statusData', () => {
+    if (appStore.getState('activeTab') === 'tab-wa') {
+      generateSharePreview();
+    }
+  });
+
   const offRefreshTab = appStore.on('navigation:changed', ({ targetTabId }) => {
     if (targetTabId === 'tab-wa') {
       generateSharePreview();
@@ -426,6 +437,7 @@ export function mountWhatsAppBroadcastView({
     destroy: () => {
       sessionPoller.stop();
       unsubSavedGroups();
+      unsubStatusData();
       offRefreshTab();
     },
   };

@@ -1,5 +1,9 @@
+use crate::master_parser::{
+    classify_master_snapshot_status, extract_master_traffic, extract_usable_cell,
+    find_site_id_column, get_column_value, parse_master_table, resolve_master_field,
+    MasterDataFrame, MasterParseOutcome,
+};
 use chrono::NaiveDateTime;
-use csv::ReaderBuilder;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -9,7 +13,7 @@ use tauri_plugin_dialog::DialogExt;
 use serde_json::Value;
 
 // A generic row where keys are uppercase column names
-pub type DataFrame = Vec<HashMap<String, String>>;
+pub type DataFrame = MasterDataFrame;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct MplaneInfo {
@@ -121,95 +125,47 @@ pub struct ParseResult {
 
 #[tauri::command]
 pub fn parse_pasted_table(state: State<'_, AppState>, text: String) -> Result<ParseResult, String> {
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.is_empty() {
-        return Ok(ParseResult { count: 0, status: "EMPTY".to_string() });
-    }
-
-    let kw: HashSet<&str> = [
-        "DATE", "STATUS", "NEW SITE", "SITE NAME", "CLUSTER", "IMPACT SITE", "ROH", "RTS", "REMARK", "START TIME",
-    ].into_iter().collect();
-
-    let mut hrow = 0;
-    for (i, line) in lines.iter().enumerate() {
-        let cols: Vec<String> = line.split('\t').map(|s| s.trim().to_uppercase()).collect();
-        let mut count = 0;
-        for c in &cols {
-            for k in &kw {
-                if c.contains(k) { count += 1; break; }
-            }
+    let df = match parse_master_table(&text)? {
+        MasterParseOutcome::Empty => {
+            return Ok(ParseResult {
+                count: 0,
+                status: "EMPTY".to_string(),
+            });
         }
-        if count >= 3 { hrow = i; break; }
-    }
-
-    let csv_text = lines[hrow..].join("\n");
-    let mut rdr = ReaderBuilder::new()
-        .delimiter(b'\t')
-        .has_headers(true)
-        .from_reader(csv_text.as_bytes());
-
-    let mut df = DataFrame::new();
-    let headers: Vec<String> = rdr.headers().map_err(|e| e.to_string())?
-        .iter().map(|s| s.trim().to_uppercase()).collect();
-
-    for result in rdr.records() {
-        let record = result.map_err(|e| e.to_string())?;
-        let mut row = HashMap::new();
-        for (i, val) in record.iter().enumerate() {
-            if i < headers.len() {
-                row.insert(headers[i].clone(), val.trim().to_string());
-            }
+        MasterParseOutcome::UnrecognizedHeader => {
+            return Ok(ParseResult {
+                count: 0,
+                status: "UNRECOGNIZED_HEADER".to_string(),
+            });
         }
-        df.push(row);
-    }
+        MasterParseOutcome::Parsed(rows) => rows,
+    };
 
     let count = df.len();
-    if count == 0 { return Ok(ParseResult { count: 0, status: "EMPTY".to_string() }); }
-
     let mut master = state.master_df.lock().unwrap();
     let mut sub_master = state.sub_master_df.lock().unwrap();
 
-    let mut is_same = false;
-    if !master.is_empty() && master.len() == count {
-        if *master == df {
-            is_same = true;
-        } else {
-            let mut old_ids = HashSet::new();
-            let mut new_ids = HashSet::new();
-            for r in master.iter() {
-                if let Some(ns) = fc(r, &["NEW", "SITE"]) {
-                    old_ids.insert(r.get(&ns).unwrap_or(&"".to_string()).trim().to_uppercase());
-                }
-            }
-            for r in df.iter() {
-                if let Some(ns) = fc(r, &["NEW", "SITE"]) {
-                    new_ids.insert(r.get(&ns).unwrap_or(&"".to_string()).trim().to_uppercase());
-                }
-            }
-            if !old_ids.is_empty() && old_ids == new_ids { is_same = true; }
+    let status = classify_master_snapshot_status(&master, &df);
+    match status {
+        "UNCHANGED" => {}
+        "UPDATED_DETAILS" => {
+            *master = df;
+        }
+        "UPDATED" => {
+            *sub_master = master.clone();
+            *master = df;
+        }
+        _ => {
+            // NEW_BASELINE
+            *sub_master = df.clone();
+            *master = df;
         }
     }
 
-    let status = if is_same {
-        if *master != df {
-            *master = df.clone();
-            "UPDATED_DETAILS".to_string()
-        } else {
-            "UNCHANGED".to_string()
-        }
-    } else {
-        if !master.is_empty() {
-            *sub_master = master.clone();
-            *master = df.clone();
-            "UPDATED".to_string()
-        } else {
-            *sub_master = df.clone();
-            *master = df.clone();
-            "NEW_BASELINE".to_string()
-        }
-    };
-
-    Ok(ParseResult { count, status })
+    Ok(ParseResult {
+        count,
+        status: status.to_string(),
+    })
 }
 
 #[tauri::command]
@@ -254,32 +210,6 @@ pub struct SiteStatus {
     pub te_phone: String,
 }
 
-fn fc(row: &HashMap<String, String>, kws: &[&str]) -> Option<String> {
-    let exact = kws.join(" ");
-    for k in row.keys() {
-        if k.to_uppercase() == exact.to_uppercase() { return Some(k.clone()); }
-    }
-    let mut best_match = None;
-    let mut min_len = usize::MAX;
-    for k in row.keys() {
-        let ku = k.to_uppercase();
-        if kws.iter().all(|&w| ku.contains(w)) {
-            if ku.len() < min_len {
-                min_len = ku.len();
-                best_match = Some(k.clone());
-            }
-        }
-    }
-    best_match
-}
-
-fn get_val(row: &HashMap<String, String>, kws: &[&str]) -> String {
-    if let Some(col) = fc(row, kws) {
-        row.get(&col).cloned().unwrap_or_default()
-    } else {
-        "".to_string()
-    }
-}
 
 fn calc_dur(st: &str) -> String {
     if st.is_empty() || st.to_lowercase() == "nan" { return "".to_string(); }
@@ -392,15 +322,15 @@ pub fn generate_pm_messages(state: State<'_, AppState>, show_remark: bool) -> Re
     let fmt = BroadcastFormat::default();
     let mut groups: HashMap<(String, String), Vec<BroadcastEntry>> = HashMap::new();
     for row in sdf.iter() {
-        let cl = get_val(row, &["CLUSTER"]).trim().to_string();
-        let nm = get_val(row, &["SITE", "NAME"]).trim().to_string();
-        let im = get_val(row, &["IMPACT"]).trim().to_string();
-        let ol = get_val(row, &["OLD", "SITE"]).trim().to_string();
-        let nw = get_val(row, &["NEW", "SITE"]).trim().to_string();
-        let st = get_val(row, &["START"]).trim().to_string();
-        let re = get_val(row, &["REMARK"]).trim().to_string();
-        let cat = get_val(row, &["CATEGORY"]).trim().to_string();
-        let s_cls = get_val(row, &["SITE", "CLASS"]).trim().to_string();
+        let cl = get_column_value(row, &["CLUSTER"], &[]).trim().to_string();
+        let nm = get_column_value(row, &["SITE", "NAME"], &[]).trim().to_string();
+        let im = get_column_value(row, &["IMPACT"], &[]).trim().to_string();
+        let ol = get_column_value(row, &["OLD", "SITE"], &[]).trim().to_string();
+        let nw = resolve_master_field(row, &[&["NEW", "SITE"], &["SITE", "ID"]], &["OLD"]).trim().to_string();
+        let st = resolve_master_field(row, &[&["START", "TIME"], &["START"]], &["BUCKET", "CATEGORY", "GROUP"]).trim().to_string();
+        let re = get_column_value(row, &["REMARK"], &[]).trim().to_string();
+        let cat = resolve_master_field(row, &[&["CATEGORY"], &["CATEG"], &["HUB", "TYPE"]], &[]).trim().to_string();
+        let s_cls = get_column_value(row, &["SITE", "CLASS"], &["TRAFFIC"]).trim().to_string();
         if cl.is_empty() || cl == "nan" || nm.is_empty() || nm == "nan" { continue; }
         let pic = db_te_lookup.get(&nw.to_uppercase()).cloned().unwrap_or_default();
         let st_fmt = fmt_dt(&st);
@@ -995,47 +925,6 @@ pub fn get_down_sites_coords(state: State<'_, AppState>) -> Result<Vec<MapSite>,
     Ok(map_data)
 }
 
-fn extract_usable_cell(val: &str) -> String {
-    let trimmed = val.trim();
-    if trimmed.is_empty()
-        || trimmed == "-"
-        || trimmed == "—"
-        || trimmed == "0"
-        || trimmed.eq_ignore_ascii_case("nan")
-        || trimmed.eq_ignore_ascii_case("null")
-    {
-        String::new()
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn extract_master_traffic(row: &HashMap<String, String>) -> String {
-    let exact_headers = ["TRAFFIC", "TRAFFIC TIER", "TRAFFIC CLASS", "TIER"];
-    for target in exact_headers {
-        for (k, v) in row {
-            if k.trim().eq_ignore_ascii_case(target) {
-                let usable = extract_usable_cell(v);
-                if !usable.is_empty() {
-                    return usable;
-                }
-            }
-        }
-    }
-    for kws in [
-        &["TRAFFIC", "TIER"][..],
-        &["TRAFFIC", "CLASS"][..],
-        &["TRAFFIC"][..],
-        &["TIER"][..],
-    ] {
-        let usable = extract_usable_cell(&get_val(row, kws));
-        if !usable.is_empty() {
-            return usable;
-        }
-    }
-    String::new()
-}
-
 fn lookup_db_cell(
     db_lookup: &HashMap<String, usize>,
     db_df: &[Vec<String>],
@@ -1104,20 +993,17 @@ fn build_site_status_entry(
     formats: &[&str],
     last_fmt_idx: &mut Option<usize>,
 ) -> SiteStatus {
-    let nm = get_val(row, &["SITE", "NAME"]);
-    let cl = get_val(row, &["CLUSTER"]);
-    let mut ol = get_val(row, &["OLD", "SITE"]);
+    let nm = resolve_master_field(row, &[&["SITE", "NAME"]], &[]);
+    let cl = resolve_master_field(row, &[&["CLUSTER"], &["MC"]], &[]);
+    let mut ol = resolve_master_field(row, &[&["OLD", "SITE"]], &[]);
     if ol.is_empty() {
         ol = lookup_db_cell(db_lookup, db_df, ns_upper, old_site_idx);
     }
-    let mut cat = get_val(row, &["CATEGORY"]);
-    if cat.is_empty() {
-        cat = get_val(row, &["CATEG"]);
-    }
+    let mut cat = resolve_master_field(row, &[&["CATEGORY"], &["CATEG"], &["HUB", "TYPE"]], &[]);
     if cat.is_empty() {
         cat = extract_usable_cell(&lookup_db_cell(db_lookup, db_df, ns_upper, hub_type_idx));
     }
-    let s_cls = get_val(row, &["SITE", "CLASS"]);
+    let s_cls = get_column_value(row, &["SITE", "CLASS"], &["TRAFFIC"]);
 
     // Traffic reads Master TRAFFIC* headers first, falling back to DB Traffic / Site Priority Label / Site Class
     let mut traffic = extract_master_traffic(row);
@@ -1132,14 +1018,22 @@ fn build_site_status_entry(
     let vendor = lookup_db_cell(db_lookup, db_df, ns_upper, vendor_idx);
     let te_phone = lookup_db_cell(db_lookup, db_df, ns_upper, te_phone_idx);
 
-    let st = get_val(row, &["START"]);
-    let mut agg = get_val(row, &["AGG"]);
+    let st = resolve_master_field(
+        row,
+        &[&["START", "TIME"], &["START"]],
+        &["BUCKET", "CATEGORY", "GROUP"],
+    );
+    let mut agg = resolve_master_field(
+        row,
+        &[&["AGG"], &["AGING"]],
+        &["BUCKET", "CATEGORY", "GROUP"],
+    );
     if agg.is_empty() {
         agg = calc_dur(&st);
     }
-    let rts = get_val(row, &["RTS"]);
-    let rem = get_val(row, &["REMARK"]);
-    let imp = get_val(row, &["IMPACT"]);
+    let rts = resolve_master_field(row, &[&["RTS"], &["RTS", "NAME"]], &[]);
+    let rem = resolve_master_field(row, &[&["REMARK"], &["REMARKS"]], &[]);
+    let imp = resolve_master_field(row, &[&["IMPACT", "SITE"], &["IMPACT"]], &[]);
     let start_ts = parse_start_timestamp(&st, formats, last_fmt_idx);
 
     SiteStatus {
@@ -1190,7 +1084,7 @@ pub fn check_site_status(state: State<'_, AppState>) -> Result<Vec<SiteStatus>, 
     let mut m_site_ids = HashSet::new();
     let mut m_ns_col = None;
     if let Some(first) = mdf.first() {
-        m_ns_col = fc(first, &["NEW", "SITE"]);
+        m_ns_col = find_site_id_column(first);
     }
 
     if let Some(ref ns_col) = m_ns_col {
@@ -1226,7 +1120,7 @@ pub fn check_site_status(state: State<'_, AppState>) -> Result<Vec<SiteStatus>, 
     // 2. Collect all recovered UP sites from sub_master_df (sdf) which are no longer in mdf
     let mut s_ns_col = None;
     if let Some(first) = sdf.first() {
-        s_ns_col = fc(first, &["NEW", "SITE"]);
+        s_ns_col = find_site_id_column(first);
     }
 
     if let Some(ref ns_col) = s_ns_col {
@@ -2068,24 +1962,6 @@ pub fn find_nearest_sites(state: State<'_, AppState>, lat: f64, lon: f64, limit:
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn extract_master_traffic_reads_priority_headers() {
-        let mut row = HashMap::new();
-        row.insert("TRAFFIC GB".to_string(), "120".to_string());
-        row.insert("TRAFFIC TIER".to_string(), "VERY HIGH".to_string());
-        assert_eq!(extract_master_traffic(&row), "VERY HIGH");
-
-        let mut direct = HashMap::new();
-        direct.insert("TRAFFIC".to_string(), "HIGH".to_string());
-        direct.insert("TIER".to_string(), "LOW".to_string());
-        assert_eq!(extract_master_traffic(&direct), "HIGH");
-
-        let mut placeholder = HashMap::new();
-        placeholder.insert("TRAFFIC".to_string(), "-".to_string());
-        placeholder.insert("SITE CLASS".to_string(), "A".to_string());
-        assert_eq!(extract_master_traffic(&placeholder), "");
-    }
 
     #[test]
     fn build_site_status_entry_falls_back_to_db_priority_before_blank() {

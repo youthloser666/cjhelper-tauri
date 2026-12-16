@@ -370,7 +370,7 @@ export function generateShareBroadcastMessage(
   }
   rounded.setMinutes(0, 0, 0);
 
-  const showRemark = rounded.getHours() % 2 === 0;
+  const showRemark = true;
   const dateStr = formatShortMonthDate(rounded);
   const timeStr = `${String(rounded.getHours()).padStart(2, '0')}:${String(
     rounded.getMinutes()

@@ -1,5 +1,8 @@
+use std::io::Write;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 use tauri::{path::BaseDirectory, Manager};
 
 const RESOURCE_RELATIVE_CANDIDATES: &[&str] = &[
@@ -87,7 +90,38 @@ pub fn find_wa_server_executable(app: &tauri::AppHandle) -> Option<PathBuf> {
     resolve_first_existing_wa_server(&candidates)
 }
 
+fn stop_existing_wa_server() {
+    let addr: SocketAddr = ([127, 0, 0, 1], 3579).into();
+    let timeout = Duration::from_millis(150);
+
+    if let Ok(mut stream) = TcpStream::connect_timeout(&addr, timeout) {
+        let _ = stream.set_write_timeout(Some(timeout));
+        let _ = stream.write_all(
+            b"POST /shutdown HTTP/1.1\r\nHost: 127.0.0.1:3579\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        drop(stream);
+        std::thread::sleep(Duration::from_millis(200));
+    }
+
+    // If an older or stuck wa_server.exe is still bound to port 3579, terminate it cleanly on Windows.
+    if TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok() {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            let _ = Command::new("taskkill")
+                .args(["/F", "/IM", "wa_server.exe"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
 pub fn spawn_wa_server_process(target_exe: &Path, db_arg: &str) -> Result<(), String> {
+    stop_existing_wa_server();
     let working_dir = target_exe.parent().unwrap_or_else(|| Path::new("."));
     let mut cmd = Command::new(target_exe);
     if !db_arg.is_empty() {

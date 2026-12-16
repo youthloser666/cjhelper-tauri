@@ -10,6 +10,7 @@ import {
 } from '../../../src/features/data-input/logic/netdrone-parser.js';
 import {
   formatMasterProcessFeedback,
+  prepareMasterPastePayload,
   shouldTriggerAutoSnapshot,
 } from '../../../src/features/data-input/logic/master-table-service.js';
 
@@ -146,10 +147,27 @@ describe('netdrone-parser', () => {
 });
 
 describe('master-table-service', () => {
+  it('prepares pasted CRLF and LF TSV while preserving trailing tab delimiters', () => {
+    const crlfWithTrailingTab = '\r\nHeader1\tHeader2\tHeader3\r\nRow1\tVal\t\r\n';
+    const preparedCrlf = prepareMasterPastePayload(crlfWithTrailingTab);
+    assert.equal(preparedCrlf.isEmpty, false);
+    assert.equal(preparedCrlf.text, 'Header1\tHeader2\tHeader3\nRow1\tVal\t');
+
+    const lfTrailingTab = 'Header1\tHeader2\nRow1\t';
+    assert.equal(prepareMasterPastePayload(lfTrailingTab).text, 'Header1\tHeader2\nRow1\t');
+
+    assert.deepEqual(prepareMasterPastePayload('   \r\n\t  '), { text: '', isEmpty: true });
+    assert.deepEqual(prepareMasterPastePayload(null), { text: '', isEmpty: true });
+  });
+
   it('formats status feedback messages across all backend statuses and checks hourly snapshot window', () => {
     assert.match(formatMasterProcessFeedback({ status: 'NEW_BASELINE', count: 12 }, '10:00:00').snapshotText, /12/);
     assert.match(formatMasterProcessFeedback({ status: 'UNCHANGED', count: 5 }, '10:00:00').statusText, /snapshot dipertahankan/);
     assert.match(formatMasterProcessFeedback({ status: 'EMPTY', count: 0 }, '10:00:00').statusText, /empty or format/);
+    assert.match(
+      formatMasterProcessFeedback({ status: 'UNRECOGNIZED_HEADER', count: 0 }, '10:00:00').statusText,
+      /Header tabel Master tidak dikenali/,
+    );
 
     assert.equal(shouldTriggerAutoSnapshot({ hour: 10, minute: 1, lastSnapshotHour: 9, masterCount: 5 }), true);
     assert.equal(shouldTriggerAutoSnapshot({ hour: 10, minute: 1, lastSnapshotHour: 10, masterCount: 5 }), false);

@@ -24,6 +24,14 @@ import { initPivotInputView } from '../features/data-input/ui/pivot-input.view.j
 import { renderFlashReportTemplate } from '../features/flash-report/ui/flash-report.template.js';
 import { initFlashReportView } from '../features/flash-report/ui/flash-report.view.js';
 
+import {
+  applyRemarkOverridesToStatuses,
+  loadRemarkOverrides,
+  pruneRecoveredRemarkOverrides,
+} from '../features/remarks/logic/remark-override-service.js';
+import { renderRemarksTemplate } from '../features/remarks/ui/remarks.template.js';
+import { mountRemarksView } from '../features/remarks/ui/remarks.view.js';
+
 import { renderSiteStatusTemplate } from '../features/site-status/ui/site-status.template.js';
 import { initSiteStatusView } from '../features/site-status/ui/site-status.view.js';
 
@@ -71,6 +79,7 @@ function assembleShellHtml() {
   const tabsMarkup = [
     renderDashboardTemplate(),
     renderDataInputTemplate(),
+    renderRemarksTemplate(),
     renderFlashReportTemplate(),
     renderSiteStatusTemplate(),
     renderMessagesTemplate(),
@@ -126,16 +135,29 @@ export async function bootstrapApplication() {
   let waGroupsView = null;
   let handoverSiteModalView = null;
   let masterInputView = null;
+  let remarksView = null;
 
   async function refreshSiteStatus() {
     try {
       const statuses = await tauriBridge.checkSiteStatus();
-      const normalized = Array.isArray(statuses) ? statuses : [];
-      appStore.setState({ statusData: normalized });
+      const rawStatuses = Array.isArray(statuses) ? statuses : [];
+      const currentOverrides = loadRemarkOverrides(storageAdapter);
+      const activeOverrides = pruneRecoveredRemarkOverrides(
+        rawStatuses,
+        currentOverrides,
+        storageAdapter
+      );
+      const mergedStatuses = applyRemarkOverridesToStatuses(rawStatuses, activeOverrides);
+
+      appStore.setState({ statusData: mergedStatuses });
       siteStatusView?.renderStatusTable?.();
+      remarksView?.render?.();
       flashReportView?.renderMasterTable?.();
       flashReportView?.updateStats?.();
       messagesView?.renderPM?.();
+      if (appStore.getState('activeTab') === 'tab-wa') {
+        waBroadcastView?.generateSharePreview?.();
+      }
     } catch (err) {
       console.error('Failed to check site status:', err);
     }
@@ -335,6 +357,19 @@ export async function bootstrapApplication() {
   });
 
   flashReportView = initFlashReportView();
+  remarksView = mountRemarksView({
+    appStore,
+    storageAdapter,
+    clipboardAdapter,
+    onRemarksChanged: () => {
+      flashReportView?.renderMasterTable?.();
+      flashReportView?.updateStats?.();
+      flashReportView?.renderReportPreview?.();
+      if (appStore.getState('activeTab') === 'tab-wa') {
+        waBroadcastView?.generateSharePreview?.();
+      }
+    },
+  });
   siteStatusView = initSiteStatusView();
   messagesView = initMessagesView({
     onOpenWaBlast: () => waBlastTeModal.open(),

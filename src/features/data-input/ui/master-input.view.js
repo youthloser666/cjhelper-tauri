@@ -1,7 +1,11 @@
 import { tauriBridge } from '../../../shared/adapters/tauri-bridge.js';
 import { appStore } from '../../../shared/state/app-store.js';
 import { bindSegmentedControl } from '../../../shared/ui/segmented-control.js';
-import { formatMasterProcessFeedback, shouldTriggerAutoSnapshot } from '../logic/master-table-service.js';
+import {
+  formatMasterProcessFeedback,
+  prepareMasterPastePayload,
+  shouldTriggerAutoSnapshot,
+} from '../logic/master-table-service.js';
 
 /**
  * Manages Data Input sub-tabs, Master Table paste parsing, snapshots, and auto-snapshot schedule.
@@ -28,8 +32,8 @@ export function initMasterInputView({
   });
 
   processButton?.addEventListener('click', async () => {
-    const pastedText = (masterTextarea?.value || '').trim();
-    if (!pastedText) {
+    const prepared = prepareMasterPastePayload(masterTextarea?.value);
+    if (prepared.isEmpty) {
       if (statusBar) statusBar.textContent = 'Data kosong.';
       return;
     }
@@ -38,8 +42,10 @@ export function initMasterInputView({
     if (statusBar) statusBar.textContent = 'Memproses data...';
 
     try {
-      const parseResult = await tauriBridge.parsePastedTable(pastedText);
-      if (dashboardMasterCount) dashboardMasterCount.textContent = parseResult.count;
+      const parseResult = await tauriBridge.parsePastedTable(prepared.text);
+      if (dashboardMasterCount && parseResult.status !== 'UNRECOGNIZED_HEADER') {
+        dashboardMasterCount.textContent = parseResult.count;
+      }
 
       const timeLabel = new Date().toLocaleTimeString('id-ID');
       const feedback = formatMasterProcessFeedback(parseResult, timeLabel);
@@ -48,7 +54,9 @@ export function initMasterInputView({
       }
       if (statusBar) statusBar.textContent = feedback.statusText;
 
-      await onStatusReloadRequired?.();
+      if (parseResult.status !== 'UNRECOGNIZED_HEADER') {
+        await onStatusReloadRequired?.();
+      }
     } catch (error) {
       if (statusBar) statusBar.textContent = `Error: ${error}`;
     }

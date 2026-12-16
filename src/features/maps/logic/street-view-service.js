@@ -27,13 +27,21 @@ export function normalizeStreetViewCoords(lat, lon, title = '') {
  * @param {number | string} lat
  * @param {number | string} lon
  * @param {'pano' | 'sat'} [mode]
+ * @param {{ panoId?: string, heading?: number }} [options]
  * @returns {string}
  */
-export function buildStreetViewEmbedUrl(lat, lon, mode = 'pano') {
+export function buildStreetViewEmbedUrl(
+  lat,
+  lon,
+  mode = 'pano',
+  { panoId = '', heading = 0 } = {}
+) {
   if (mode === 'sat') {
     return `https://maps.google.com/maps?q=${lat},${lon}&t=k&z=19&output=embed`;
   }
-  return `https://www.google.com/maps/embed?origin=mfe&pb=!6m8!1m7!1s!2m2!1d${lat}!2d${lon}!3m2!1f0!2f90!4f75`;
+  const encodedPano = panoId ? encodeURIComponent(String(panoId).trim()) : '';
+  const resolvedHeading = Number.isFinite(Number(heading)) ? Number(heading) : 0;
+  return `https://www.google.com/maps/embed?origin=mfe&pb=!6m8!1m7!1s${encodedPano}!2m2!1d${lat}!2d${lon}!3m2!1f${resolvedHeading}!2f90!4f75`;
 }
 
 /**

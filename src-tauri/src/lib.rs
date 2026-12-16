@@ -1,7 +1,10 @@
 mod commands;
+mod master_parser;
+mod street_view;
 mod wa_bridge;
 
 use commands::*;
+use street_view::*;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -34,6 +37,7 @@ pub fn run() {
             reassign_te_db,
             export_db,
             open_url,
+            resolve_street_view_pano,
             find_nearest_sites,
             pick_json_file,
             save_changes_json_file,

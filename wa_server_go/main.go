@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,7 +21,6 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
-	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
 	_ "modernc.org/sqlite"
 )
@@ -40,7 +38,8 @@ const (
 )
 
 type WAServer struct {
-	mu sync.RWMutex
+	mu             sync.RWMutex
+	sessionResetMu sync.Mutex
 
 	port      int
 	dbPath    string
@@ -56,6 +55,7 @@ type WAServer struct {
 	groupsCacheTime time.Time
 	isLoggingOut    bool
 	retryCache      *SentMessageCache
+	shutdownFn      func()
 }
 
 type GroupItem struct {
@@ -124,106 +124,73 @@ func (s *WAServer) addLogLocked(msg string) {
 }
 
 func (s *WAServer) initClient(ctx context.Context) error {
+	s.addLog("Menginisialisasi WhatsApp Client (Whatsmeow Go)...")
+	if err := s.resetAndReinitSession(ctx, false); err != nil {
+		return err
+	}
+	s.addLog(fmt.Sprintf("Whatsmeow siap. Database sesi: %s", s.dbPath))
+	return nil
+}
+
+func (s *WAServer) connectCurrentClient(ctx context.Context) error {
+	s.mu.RLock()
+	cli := s.client
+	s.mu.RUnlock()
+
+	if cli == nil {
+		return errors.New("client belum diinisialisasi")
+	}
+	if cli.IsConnected() {
+		return nil
+	}
+
+	if cli.Store.ID == nil {
+		s.addLog("Membuat QR Code baru...")
+		qrChan, err := cli.GetQRChannel(ctx)
+		if err != nil {
+			return err
+		}
+		if err := cli.Connect(); err != nil {
+			return err
+		}
+		go s.listenQR(qrChan)
+		return nil
+	}
+
+	s.addLog("Menghubungkan ke server WhatsApp dengan sesi tersimpan...")
+	if err := cli.Connect(); err != nil {
+		return err
+	}
+
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.addLogLocked("Menginisialisasi WhatsApp Client (Whatsmeow Go)...")
-
-	// Ensure directory exists
-	dir := filepath.Dir(s.dbPath)
-	if dir != "" && dir != "." {
-		_ = os.MkdirAll(dir, 0755)
+	if s.client == cli && cli.IsConnected() && cli.IsLoggedIn() && (cli.PreKeysUploaded == nil || cli.PreKeysUploaded.IsSet()) {
+		s.state = StateConnected
 	}
-
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)", filepath.ToSlash(s.dbPath))
-	logger := waLog.Noop
-
-	container, err := sqlstore.New(ctx, "sqlite", dsn, logger)
-	if err != nil {
-		s.addLogLocked(fmt.Sprintf("Gagal membuka database sesi SQLite: %v", err))
-		return err
-	}
-
-	device, err := container.GetFirstDevice(ctx)
-	if err != nil {
-		_ = container.Close()
-		s.addLogLocked(fmt.Sprintf("Gagal memuat device dari database: %v", err))
-		return err
-	}
-
-	client := whatsmeow.NewClient(device, logger)
-	client.UseRetryMessageStore = true
-	client.AutoTrustIdentity = true
-	client.EnableAutoReconnect = true
-	client.InitialAutoReconnect = true
-	client.AutomaticMessageRerequestFromPhone = true
-	client.GetMessageForRetry = func(requester, to types.JID, id types.MessageID) *waE2E.Message {
-		if s.retryCache == nil {
-			return nil
-		}
-		recovered := s.retryCache.Lookup(requester, to, id, func(jid types.JID) []types.JID {
-			ctxLookup, cancelLookup := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancelLookup()
-			return resolveAliasJIDs(ctxLookup, client, jid)
-		})
-		if recovered != nil {
-			s.addLog(fmt.Sprintf("Melayani retry enkripsi E2EE pesan %s untuk device %s", id, requester.String()))
-		}
-		return recovered
-	}
-	client.AddEventHandler(s.handleEvent)
-
-	s.container = container
-	s.device = device
-	s.client = client
-	s.state = StateDisconnected
-
-	s.addLogLocked(fmt.Sprintf("Whatsmeow siap. Database sesi: %s", s.dbPath))
+	s.mu.Unlock()
 	return nil
 }
 
 func (s *WAServer) startConnection(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.client == nil {
-		return errors.New("client belum diinisialisasi")
-	}
-
-	if s.client.IsConnected() {
+	err := s.connectCurrentClient(ctx)
+	if err == nil {
 		return nil
 	}
 
-	if s.client.Store.ID == nil {
-		// Belum login -> Minta QR channel
-		s.addLogLocked("Membuat QR Code baru...")
-		qrChan, err := s.client.GetQRChannel(ctx)
-		if err != nil {
-			s.addLogLocked(fmt.Sprintf("Gagal mengambil QR channel: %v", err))
-			return err
+	if isDeletedDeviceError(err) {
+		s.addLog("Terdeteksi sesi device terhapus/kadaluarsa (deleted device). Menyiapkan ulang sesi baru...")
+		if resetErr := s.resetAndReinitSession(ctx, true); resetErr != nil {
+			s.addLog(fmt.Sprintf("Gagal membuat ulang sesi baru: %v", resetErr))
+			return resetErr
 		}
-
-		err = s.client.Connect()
-		if err != nil {
-			s.addLogLocked(fmt.Sprintf("Gagal menghubungkan ke WhatsApp: %v", err))
-			return err
+		if retryErr := s.connectCurrentClient(ctx); retryErr != nil {
+			s.addLog(fmt.Sprintf("Gagal menghubungkan ke WhatsApp setelah pemulihan sesi: %v", retryErr))
+			return retryErr
 		}
-
-		go s.listenQR(qrChan)
-	} else {
-		// Sudah ada sesi login tersimpan — tunggu event *events.Connected agar prekeys & sesi siap penuh.
-		s.addLogLocked("Menghubungkan ke server WhatsApp dengan sesi tersimpan...")
-		err := s.client.Connect()
-		if err != nil {
-			s.addLogLocked(fmt.Sprintf("Gagal menghubungkan sesi: %v", err))
-			return err
-		}
-		if s.client.IsConnected() && s.client.IsLoggedIn() && (s.client.PreKeysUploaded == nil || s.client.PreKeysUploaded.IsSet()) {
-			s.state = StateConnected
-		}
+		return nil
 	}
 
-	return nil
+	s.addLog(fmt.Sprintf("Gagal menghubungkan ke WhatsApp: %v", err))
+	return err
 }
 
 func (s *WAServer) markReadyWhenPreKeysSynced(cli *whatsmeow.Client) {
@@ -308,6 +275,7 @@ func (s *WAServer) handleEvent(evt interface{}) {
 		s.latestQR = ""
 		s.addLogLocked("Sesi WhatsApp di-logout dari perangkat HP.")
 		s.mu.Unlock()
+		go s.recoverFromLoggedOut()
 	}
 }
 
@@ -653,7 +621,7 @@ func (s *WAServer) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.addLog("Melakukan logout WhatsApp...")
+	s.addLog("Melakukan logout & reset sesi WhatsApp...")
 
 	s.mu.Lock()
 	s.isLoggingOut = true
@@ -664,20 +632,64 @@ func (s *WAServer) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	if cli != nil {
-		_ = cli.Logout(r.Context())
+		if cli.IsLoggedIn() && cli.IsConnected() {
+			logoutCtx, cancelLogout := context.WithTimeout(context.Background(), 4*time.Second)
+			_ = cli.Logout(logoutCtx)
+			cancelLogout()
+		}
 		cli.Disconnect()
 	}
 
-	s.addLog("Logout selesai & sesi dibersihkan.")
+	reinitCtx, cancelReinit := context.WithTimeout(context.Background(), 15*time.Second)
+	reinitErr := s.resetAndReinitSession(reinitCtx, true)
+	cancelReinit()
 
-	// Jadwalkan inisialisasi ulang otomatis untuk meminta QR baru
+	s.mu.Lock()
+	s.isLoggingOut = false
+	s.mu.Unlock()
+
+	if reinitErr != nil {
+		s.addLog(fmt.Sprintf("Gagal membersihkan sesi: %v", reinitErr))
+		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": reinitErr.Error()})
+		return
+	}
+
+	s.addLog("Logout selesai & sesi dibersihkan. Meminta QR Code baru...")
+
+	// Jadwalkan koneksi QR baru pada device & database bersih tanpa memblokir response HTTP.
 	go func() {
-		time.Sleep(1 * time.Second)
-		s.mu.Lock()
-		s.isLoggingOut = false
-		s.mu.Unlock()
+		time.Sleep(300 * time.Millisecond)
 		_ = s.startConnection(context.Background())
 	}()
+
+	s.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *WAServer) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+
+	s.mu.Lock()
+	cli := s.client
+	container := s.container
+	shutdownHook := s.shutdownFn
+	s.client = nil
+	s.device = nil
+	s.container = nil
+	s.state = StateDisconnected
+	s.mu.Unlock()
+
+	if cli != nil {
+		cli.Disconnect()
+	}
+	if container != nil {
+		_ = container.Close()
+	}
+	if shutdownHook != nil {
+		go shutdownHook()
+	}
 
 	s.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -719,11 +731,19 @@ func main() {
 	mux.HandleFunc("/send", server.handleSend)
 	mux.HandleFunc("/broadcast", server.handleBroadcast)
 	mux.HandleFunc("/logout", server.handleLogout)
+	mux.HandleFunc("/shutdown", server.handleShutdown)
 
 	addr := fmt.Sprintf("127.0.0.1:%d", *portFlag)
 	httpServer := &http.Server{
 		Addr:    addr,
 		Handler: server.corsMiddleware(mux),
+	}
+
+	server.shutdownFn = func() {
+		time.Sleep(100 * time.Millisecond)
+		ctxTimeout, cancelTimeout := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancelTimeout()
+		_ = httpServer.Shutdown(ctxTimeout)
 	}
 
 	// Graceful shutdown

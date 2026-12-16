@@ -1,10 +1,33 @@
 /**
+ * Prepares raw pasted spreadsheet text for TSV parsing by normalizing line endings
+ * and stripping surrounding empty newline boundaries without removing trailing `\t` delimiters.
+ */
+export function prepareMasterPastePayload(rawText) {
+  const source = String(rawText ?? '');
+  if (!source.trim()) {
+    return { text: '', isEmpty: true };
+  }
+
+  const normalized = source.replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
+  return {
+    text: normalized,
+    isEmpty: !normalized.trim(),
+  };
+}
+
+/**
  * Derives UI status & snapshot feedback messages from parse_pasted_table responses.
  */
 export function formatMasterProcessFeedback(parseResult, timeLabel = '') {
   const count = parseResult?.count ?? 0;
   const status = parseResult?.status ?? '';
 
+  if (status === 'UNRECOGNIZED_HEADER') {
+    return {
+      statusText: 'Header tabel Master tidak dikenali — pastikan menyertakan baris judul kolom HDUpdate.',
+      snapshotText: null,
+    };
+  }
   if (status === 'UNCHANGED') {
     return {
       statusText: `⚠️ Data sama — ✅ snapshot dipertahankan. (${count} baris, ${timeLabel})`,

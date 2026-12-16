@@ -112,7 +112,7 @@ export function renderOthersTab({ databaseSubtabsMarkup = '' } = {}) {
             <div class="ib system-hero-card">
               <div class="system-badge-logo">CJ</div>
               <h3 class="system-version-title">
-                CJHelper Version <span id="app-version-display">2.0.4</span>
+                CJHelper Version <span id="app-version-display">2.0.5</span>
               </h3>
               <p class="system-version-subtitle">
                 Ensure you are using the latest version for the newest features and bug fixes.

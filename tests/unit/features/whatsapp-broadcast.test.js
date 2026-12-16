@@ -347,7 +347,7 @@ test('T027 generateShareBroadcastMessage builds *SITE DOWN VS POWER* layout usin
   assert.match(msg, /\*CELL DOWN MOCN NOKIA : 1\*/);
   assert.doesNotMatch(msg, /ALARM STOLLEN BATTERY|INDIKASI CABLE STOLLEN|CELL DOWN BCCH Missing NOKIA/);
 
-  // Odd hour omits standard remarks while preserving *Link Down* link pair and section order
+  // Odd hour also preserves remarks across site entries alongside *Link Down* link pair and section order
   const oddHourMsg = generateShareBroadcastMessage(
     [
       {
@@ -385,9 +385,36 @@ test('T027 generateShareBroadcastMessage builds *SITE DOWN VS POWER* layout usin
       nowDate: new Date(2026, 10, 12, 10, 45, 0), // 10:45 -> rounds to 11:00
     }
   );
-  assert.doesNotMatch(oddHourMsg, /Check genset/);
-  assert.match(oddHourMsg, /Jujuk Ahmad Afif \/ Semarang/);
+  assert.match(oddHourMsg, /Jujuk Ahmad Afif \/ Semarang.*14SMG0001.*\| Check genset/);
   assert.match(oddHourMsg, /Puji Indriyanto \/ Kendal.*KENDAL LINK.*\| KDL-A - KDL-B/);
+});
+
+test('006 resolveBroadcastStatuses prefers synced statusData + local remark overrides cleanly', async () => {
+  const { resolveBroadcastStatuses } = await import(
+    '../../../src/features/remarks/logic/remark-override-service.js'
+  );
+  const storage = createMemoryStorage({
+    cjhelper_remark_overrides: JSON.stringify({ '14SMG0001': 'test' }),
+  });
+
+  let fallbackCalled = false;
+  const fromStore = await resolveBroadcastStatuses({
+    statusData: [{ status: 'DOWN', new_site: '14SMG0001', remark: 'Follow Up Team' }],
+    storageAdapter: storage,
+    fetchRawStatuses: async () => {
+      fallbackCalled = true;
+      return [];
+    },
+  });
+  assert.equal(fallbackCalled, false);
+  assert.equal(fromStore[0].remark, 'test');
+
+  const fromFallback = await resolveBroadcastStatuses({
+    statusData: [],
+    storageAdapter: storage,
+    fetchRawStatuses: async () => [{ status: 'DOWN', new_site: '14SMG0001', remark: 'Follow Up Team' }],
+  });
+  assert.equal(fromFallback[0].remark, 'test');
 });
 
 test('T027 daily broadcast logs reset on new date and format newest-first', () => {

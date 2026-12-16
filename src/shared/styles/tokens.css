@@ -191,6 +191,26 @@ body.light {
   --bdr-hairline: var(--bdr);
   --bdr-strong: var(--bdr-2);
 
+  /* ── Inverse Light Aliases (Prevent Dark Leakage Into Legacy Components) ── */
+  --bg: var(--bg-base);
+  --bg-color: var(--bg-base);
+  --surface-color: var(--bg-surface);
+  --surface-color-solid: var(--bg-surface);
+  --surface2-color: var(--bg-elevated);
+  --card-bg: var(--bg-card);
+  --primary-cont: var(--accent-dim);
+  --on-p-cont: var(--txt-1);
+  --secondary: var(--txt-2);
+  --sec-cont: var(--bg-hover);
+  --on-sec-cont: var(--txt-1);
+  --text: var(--txt-1);
+  --text-main: var(--txt-1);
+  --text-subtle: var(--txt-2);
+  --muted: var(--txt-3);
+  --border: var(--bdr);
+  --outline: var(--bdr);
+  --hover: var(--bg-hover);
+
   --red: #dc2626;
   --red-d: rgba(220, 38, 38, 0.10);
   --red-bdr: rgba(220, 38, 38, 0.28);

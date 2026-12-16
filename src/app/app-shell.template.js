@@ -1,6 +1,7 @@
 const NAVIGATION_TABS = [
   { targetId: 'tab-dashboard', label: 'Dashboard', isDefaultActive: true },
   { targetId: 'tab-input', label: 'Data' },
+  { targetId: 'tab-remarks', label: 'Remarks' },
   { targetId: 'tab-flash', label: 'Flash Report' },
   { targetId: 'tab-status', label: 'Status' },
   { targetId: 'tab-pm', label: 'Messages' },

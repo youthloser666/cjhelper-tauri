@@ -130,5 +130,32 @@ describe('theme-controller', () => {
     assert.equal(doc.themeButton.textContent, '◑');
     assert.equal(doc.themeButton.getAttribute('aria-label'), 'Switch to dark mode');
   });
+
+  it('006 re-declares all backward-compatible surface/ink/border CSS aliases under body.light', async () => {
+    const { readFileSync } = await import('node:fs');
+    const tokensCss = readFileSync(
+      new URL('../../../src/shared/styles/tokens.css', import.meta.url),
+      'utf8'
+    );
+    const lightBlockStart = tokensCss.indexOf('body.light {');
+    assert.ok(lightBlockStart > -1, 'body.light selector block should exist');
+    const lightBlock = tokensCss.slice(lightBlockStart);
+
+    for (const tokenName of [
+      '--bg:',
+      '--bg-color:',
+      '--surface-color:',
+      '--surface2-color:',
+      '--card-bg:',
+      '--text:',
+      '--text-main:',
+      '--text-subtle:',
+      '--muted:',
+      '--border:',
+      '--hover:',
+    ]) {
+      assert.ok(lightBlock.includes(tokenName), `Expected ${tokenName} inside body.light`);
+    }
+  });
 });
 

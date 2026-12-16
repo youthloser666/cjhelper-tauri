@@ -1,11 +1,11 @@
 {
-  "version": "2.0.4",
-  "notes": "Release v2.0.4: Migrasi engine WhatsApp dari Baileys (Node.js) ke Whatsmeow (Go pure binary) untuk performa lebih stabil dan ringan, penghapusan total dependensi Baileys, serta pembaruan filter Flash Report Position PG (fokus tim OTW ETA, ONSITE TS, ONSITE BUG tanpa keyword priority).",
-  "pub_date": "2026-10-31T16:38:00Z",
+  "version": "2.0.5",
+  "notes": "Release v2.0.5: Parser Master Data HDUpdate fleksibel (format lama & baru), tab Remarks baru di navbar dengan copy format NEW_SITE REMARK & sinkronisasi real-time ke Broadcast/Messages/Status/Flash Report, Broadcast selalu menampilkan remark di jam ganjil & genap, perbaikan warna belang Light Mode pada Maps/kartu, serta resolusi Street View panorama terdekat.",
+  "pub_date": "2026-12-09T18:35:57Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTdi9kM2hOci94cDR4bXZHMmdpMmpISW95blJZTDkzV2RsMWpNeWNLTUQrdmFONG8wc2l2UFcrbkg1aThCdHRxWnE5N0xOd3ZNbWc4MUVQb2QvWWtWandId1UzK2pDY0E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkzNDY0NzIwCWZpbGU6Y2poZWxwZXItYXBwXzIuMC40X3g2NC1zZXR1cC5leGUKOGUvT1ZJY2FwMWl4K3pyRXRmODI3eCtVZ0ExSWFsUnpQajcxam5rQlBNdks4dW9lQXNvTHppM09XM1JTM1QzN3FVZXIwNmUxTllnME1OTnJaZUZ0Q2c9PQo=",
-      "url": "https://github.com/youthloser666/cjhelper-tauri/releases/download/CJH/cjhelper-app_2.0.4_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTdi9kM2hOci94cDlSeld0aWtWTGJweVVVOGw2amFScnY0eDgweG90TVF5VHFqMmlDaGRyK2lVakc0MUhMb3FleG1vMldicnZZeTZQMmtkR1NLQzVzbzBmYkloQm9seUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODQxMzU3CWZpbGU6Y2poZWxwZXItYXBwXzIuMC41X3g2NC1zZXR1cC5leGUKWU1jd2R4b0pZNmFrMzFLcXIrRHVOWGVKNnMzY01yZ0h6cDM3UTlpSFMydkVZaFNTYVhFOUZOSE5Td1F0aDBXbG1FK1lGMSsyVlNaVUlUMUpDZjd2Qnc9PQo=",
+      "url": "https://github.com/youthloser666/cjhelper-tauri/releases/download/CJH/cjhelper-app_2.0.5_x64-setup.exe"
     }
   }
 }

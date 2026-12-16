@@ -135,6 +135,15 @@ test('T029 Street View coordinate normalization and embed/external URLs format a
   const panoUrl = buildStreetViewEmbedUrl(-6.99, 110.42, 'pano');
   assert.match(panoUrl, /^https:\/\/www\.google\.com\/maps\/embed\?origin=mfe&pb=.*!1d-6\.99!2d110\.42/);
 
+  const resolvedPanoUrl = buildStreetViewEmbedUrl(-6.99, 110.42, 'pano', {
+    panoId: 'CAoSLEFGMVFpcE123456',
+    heading: 120,
+  });
+  assert.match(
+    resolvedPanoUrl,
+    /^https:\/\/www\.google\.com\/maps\/embed\?origin=mfe&pb=!6m8!1m7!1sCAoSLEFGMVFpcE123456!2m2!1d-6\.99!2d110\.42!3m2!1f120!2f90!4f75$/
+  );
+
   const satUrl = buildStreetViewEmbedUrl(-6.99, 110.42, 'sat');
   assert.equal(satUrl, 'https://maps.google.com/maps?q=-6.99,110.42&t=k&z=19&output=embed');
 

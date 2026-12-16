@@ -1,6 +1,11 @@
 import { tauriBridge } from '../../../shared/adapters/tauri-bridge.js';
 import { clipboardAdapter } from '../../../shared/adapters/clipboard-adapter.js';
+import { storageAdapter } from '../../../shared/adapters/storage-adapter.js';
 import { appStore } from '../../../shared/state/app-store.js';
+import {
+  applyRemarkOverridesToFlashRows,
+  loadRemarkOverrides,
+} from '../../remarks/logic/remark-override-service.js';
 import { escapeHtml } from '../../../shared/utils/dom-helpers.js';
 import { flashTemporaryFeedback } from '../../../shared/utils/feedback.js';
 import {
@@ -269,9 +274,15 @@ export function initFlashReportView() {
     if (mainMasterText) {
       const flashTextarea = document.getElementById('fr-txt-master');
       if (flashTextarea) flashTextarea.value = mainMasterText;
-      nextRows = parseFlashMasterTSV(mainMasterText);
+      nextRows = applyRemarkOverridesToFlashRows(
+        parseFlashMasterTSV(mainMasterText),
+        loadRemarkOverrides(storageAdapter)
+      );
     } else if (statusData.length > 0) {
-      nextRows = mapStatusRowsToFlashMasterRows(statusData);
+      nextRows = applyRemarkOverridesToFlashRows(
+        mapStatusRowsToFlashMasterRows(statusData),
+        loadRemarkOverrides(storageAdapter)
+      );
     } else {
       alert('Belum ada data di Master Data utama. Silakan paste data di tab Data atau paste langsung di sini.');
       return;

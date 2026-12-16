@@ -52,6 +52,8 @@ export function createTauriBridge({ invoke } = {}) {
     getDownSitesCoordinates: () => callCommand('get_down_sites_coords'),
     findNearestSites: ({ lat, lon, limit = 5 }) =>
       callCommand('find_nearest_sites', { lat, lon, limit }),
+    resolveStreetViewPano: (lat, lon) =>
+      callCommand('resolve_street_view_pano', { lat, lon }),
     openExternalUrl: (url) => callCommand('open_url', { url }),
 
     // 4. WhatsApp Server & Configuration Commands

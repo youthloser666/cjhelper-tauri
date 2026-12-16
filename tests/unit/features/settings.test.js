@@ -81,9 +81,9 @@ test('T030 formatter settings serialization, save, preview, and reset preserve c
 });
 
 test('T030 system updater state machine handles check, progress percentage, completion, and errors', () => {
-  let state = createInitialUpdaterState('2.0.4');
+  let state = createInitialUpdaterState('2.0.5');
   assert.equal(state.status, 'idle');
-  assert.equal(state.currentVersion, '2.0.4');
+  assert.equal(state.currentVersion, '2.0.5');
   assert.equal(state.canInstall, false);
 
   state = reduceUpdaterState(state, { type: 'CHECK_START' });
