@@ -58,7 +58,7 @@ export function mountSystemSettingsView({ appStore, updaterAdapter }) {
   const progressPercent = getElementById('update-progress-percent');
   const progressFill = getElementById('update-progress-fill');
 
-  let state = createInitialUpdaterState(versionDisplay?.textContent?.trim() || '2.0.5');
+  let state = createInitialUpdaterState(versionDisplay?.textContent?.trim() || '2.0.6');
   let pendingUpdateHandle = null;
 
   function render() {
