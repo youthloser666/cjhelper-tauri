@@ -25,9 +25,9 @@ export function renderRemarksTemplate() {
             <button type="button" class="smart-pill" data-clarity="empty">No Remark</button>
             <button type="button" class="smart-pill" data-clarity="clear">Actionable</button>
           </div>
-          <input class="sinput" id="remarks-search" placeholder="New Site / Site Name / Cluster / RTS / Remark..." />
+          <input class="sinput" id="remarks-search" placeholder="New Site / Site Name / Cluster / RTS / RCA / Remark..." />
           <button type="button" class="tbtn-clr" id="btn-remarks-reset">Reset</button>
-          <span id="remarks-copy-hint" class="st-copy-hint ml-auto">Output: NEW_SITE REMARK</span>
+          <span id="remarks-copy-hint" class="st-copy-hint ml-auto">Output: NEW_SITE [RCA] REMARK</span>
         </div>
         <div class="scroll-y flex-1">
           <table class="dt remarks-table">
@@ -38,9 +38,11 @@ export function renderRemarksTemplate() {
                 <th>Cluster</th>
                 <th>Impact</th>
                 <th>RTS</th>
-                <th>Clarity</th>
+                <th>Aging</th>
+                <th>RCA</th>
                 <th>Remark</th>
-                <th>Action</th>
+                <th>Hide</th>
+                <th>Clarity</th>
               </tr>
             </thead>
             <tbody id="remarks-tbody"></tbody>

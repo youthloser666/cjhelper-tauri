@@ -143,11 +143,14 @@ export function renderOthersDatabaseSubtabs() {
       </div>
 
       <div class="ib ib-scroll-card">
+        <datalist id="wa-rts-suggestions"></datalist>
         <table class="dt w-full">
           <thead>
             <tr>
               <th class="col-w-50">Icon</th>
               <th>Group Name</th>
+              <th>Target Role</th>
+              <th>RTS PIC (pisah koma jika &gt;1)</th>
             </tr>
           </thead>
           <tbody id="wa-groups-tbody"></tbody>

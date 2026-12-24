@@ -53,7 +53,12 @@ function mapNetdroneRowsToDownSites(netdroneData = [], regionFilter = 'ALL') {
       is_netdrone: true,
     };
 
-    if (!regionFilter || regionFilter === 'ALL' || detectRegion(siteObj) === regionFilter) {
+    if (
+      !regionFilter ||
+      regionFilter === 'ALL' ||
+      regionFilter === 'COMPILED' ||
+      detectRegion(siteObj) === regionFilter
+    ) {
       mapped.push(siteObj);
     }
   }

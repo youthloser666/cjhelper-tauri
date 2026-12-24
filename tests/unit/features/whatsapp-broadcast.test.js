@@ -32,6 +32,26 @@ import {
   getWaSessionPresentation,
   buildQrCodeImageUrl,
 } from '../../../src/features/whatsapp-broadcast/logic/wa-session-service.js';
+import {
+  TELEGRAM_TXT_CONFIG_KEY,
+  buildSequentialBroadcastQueue,
+  buildTelegramTxtSignature,
+  dispatchSequentialGroupBroadcast,
+  loadTelegramTxtConfig,
+  resolveTelegramTxtRegionToken,
+  saveTelegramTxtConfig,
+  shouldProcessTelegramTxt,
+  splitTelegramBroadcastMessages,
+} from '../../../src/features/whatsapp-broadcast/logic/telegram-txt-service.js';
+import {
+  collectKnownRtsNames,
+  filterLinkDownMessageForRts,
+  filterSiteDownMessageForRts,
+  normalizeWaGroupRouting,
+  parseRtsNamesInput,
+  resolveGroupBroadcastMessages,
+} from '../../../src/features/whatsapp-broadcast/logic/rts-broadcast-router.js';
+import { renderWhatsAppBroadcastTab } from '../../../src/features/whatsapp-broadcast/ui/whatsapp-broadcast.template.js';
 
 function createMemoryStorage(initial = {}) {
   const store = new Map(Object.entries(initial));
@@ -412,9 +432,13 @@ test('006 resolveBroadcastStatuses prefers synced statusData + local remark over
   const fromFallback = await resolveBroadcastStatuses({
     statusData: [],
     storageAdapter: storage,
-    fetchRawStatuses: async () => [{ status: 'DOWN', new_site: '14SMG0001', remark: 'Follow Up Team' }],
+    fetchRawStatuses: async () => [
+      { status: 'DOWN', new_site: '14SMG0001', remark: 'Follow Up Team' },
+      { status: 'DOWN', new_site: '14SMG0002', remark: '' },
+    ],
   });
   assert.equal(fromFallback[0].remark, 'test');
+  assert.equal(fromFallback[1].remark, 'Follow Up Team');
 });
 
 test('T027 daily broadcast logs reset on new date and format newest-first', () => {
@@ -466,5 +490,273 @@ test('T027 WA session polling interval and presentation states map accurately', 
   assert.equal(qrReady.headerText, 'SCAN QR');
   assert.equal(qrReady.canSend, false);
   assert.equal(qrReady.showQr, true);
+});
+
+test('011 Telegram TXT config, signature deduplication, split parser, and sequential two-message dispatch work cleanly', async () => {
+  const storage = createMemoryStorage();
+  const initialCfg = loadTelegramTxtConfig(storage);
+  assert.equal(initialCfg.enabled, false);
+  assert.equal(Object.keys(STORAGE_KEYS).length, 11);
+
+  const savedCfg = saveTelegramTxtConfig(storage, {
+    enabled: true,
+    folderPath: 'C:\\Users\\Aldo\\Downloads\\Telegram Desktop',
+    linkDownMarker: '*UPDATE LINK DOWN*|*LINK DOWN*',
+  });
+  assert.equal(savedCfg.enabled, true);
+  assert.equal(storage.getJson(TELEGRAM_TXT_CONFIG_KEY).folderPath, savedCfg.folderPath);
+
+  const payload = {
+    file_name: 'broadcast_1000.txt',
+    file_path: 'C:\\Users\\Aldo\\Downloads\\Telegram Desktop\\broadcast_1000.txt',
+    modified_ms: 1797999999000,
+    size_bytes: 512,
+    content: [
+      '\uFEFF*SITE DOWN VS POWER CJN 23-Dec-2026 10:00*',
+      '▶️ Site A',
+      '---',
+      '*UPDATE LINK DOWN*',
+      '🔗 Link Segment A - B',
+    ].join('\n'),
+  };
+
+  assert.equal(shouldProcessTelegramTxt(payload, savedCfg), true);
+  const sig = buildTelegramTxtSignature(payload);
+  assert.equal(
+    shouldProcessTelegramTxt(payload, { ...savedCfg, lastProcessedSignature: sig }),
+    false
+  );
+
+  const split = splitTelegramBroadcastMessages(payload.content, savedCfg.linkDownMarker);
+  assert.equal(split.hasSplit, true);
+  assert.equal(
+    split.siteDownMessage,
+    '*SITE DOWN VS POWER CJN 23-Dec-2026 10:00*\n▶️ Site A'
+  );
+  assert.equal(split.linkDownMessage, '*UPDATE LINK DOWN*\n🔗 Link Segment A - B');
+
+  const singleOnly = splitTelegramBroadcastMessages('*SITE DOWN ONLY*\n▶️ Site X');
+  assert.equal(singleOnly.hasSplit, false);
+  assert.equal(singleOnly.linkDownMessage, '');
+
+  const queue = buildSequentialBroadcastQueue(split);
+  assert.equal(queue.length, 2);
+
+  const sentCalls = [];
+  const pauseCalls = [];
+  const dispatchResult = await dispatchSequentialGroupBroadcast({
+    group: { group_id: '123@g.us', group_name: 'NOC CJN' },
+    messages: queue,
+    sendWhatsApp: async (req) => {
+      sentCalls.push(req.targets[0]);
+      return { success: 1 };
+    },
+    delayFn: async (ms) => {
+      pauseCalls.push(ms);
+    },
+    messagePauseMs: 900,
+  });
+
+  assert.equal(dispatchResult.sentCount, 1);
+  assert.equal(sentCalls.length, 2);
+  assert.match(sentCalls[0].message, /\*SITE DOWN VS POWER/);
+  assert.match(sentCalls[1].message, /\*UPDATE LINK DOWN\*/);
+  assert.deepEqual(pauseCalls, [900]);
+
+  const tabHtml = renderWhatsAppBroadcastTab();
+  assert.match(tabHtml, /id="chk-wa-tg-watch"/);
+  assert.match(tabHtml, /id="txt-wa-tg-marker"/);
+  assert.match(tabHtml, /id="txt-wa-linkdown-preview"/);
+  assert.match(tabHtml, /data-val="COMPILED"/);
+});
+
+test('012 real Telegram TXT format splits on *UPDATE RING POTENSI ISOLATED*, trims trailing ========, and resolves region tokens', () => {
+  assert.equal(resolveTelegramTxtRegionToken('CJN'), '-cjn-');
+  assert.equal(resolveTelegramTxtRegionToken('cjs'), '-cjs-');
+  assert.equal(resolveTelegramTxtRegionToken('COMPILED'), '-compiled-');
+
+  // Auto-upgrades legacy 011 marker stored before 012
+  const storage = createMemoryStorage({
+    [TELEGRAM_TXT_CONFIG_KEY]: JSON.stringify({
+      enabled: true,
+      folderPath: 'C:\\Users\\Aldo\\Downloads\\Telegram Desktop',
+      linkDownMarker: '*UPDATE LINK DOWN*|*LINK DOWN*|UPDATE LINK DOWN|LINK DOWN',
+    }),
+  });
+  const upgraded = loadTelegramTxtConfig(storage);
+  assert.match(upgraded.linkDownMarker, /\*UPDATE RING POTENSI ISOLATED\*/);
+
+  const realSample = [
+    '*SITE DOWN VS POWER CENTRAL JAVA NORTH 23-Dec-2026 10:00*',
+    '*TOTAL SITEDOWN : 29*',
+    '',
+    '*SITE DOWN : 29*',
+    '▶️ Freeddy Daryanto / Batang Utara / 14BAG0095 / Follow Up Team',
+    '',
+    '*ENVA POWER : 30*',
+    '▶️ Puji Indriyanto / Batang Barat / 14BAG0024 / ',
+    '',
+    '*CELL DOWN : 12*',
+    '▶️ Jujuk Ahmad Afif / Purwodadi Barat 2 / 14DMK0019 / Follow Up Team',
+    '',
+    '*UPDATE RING POTENSI ISOLATED*',
+    '*Arya Gathot Sasangka*',
+    '*Site impact: 3 site* | (LINK DOWN | UNI) 14BRS0043_KUBANGJATI_PS',
+    '⇄ (POWER) 14BRS0051_BAROS_BRS_TB',
+    '============',
+  ].join('\n');
+
+  const split = splitTelegramBroadcastMessages(realSample, upgraded.linkDownMarker);
+  assert.equal(split.hasSplit, true);
+  assert.match(split.siteDownMessage, /\*SITE DOWN : 29\*/);
+  assert.match(split.siteDownMessage, /\*ENVA POWER : 30\*/);
+  assert.match(split.siteDownMessage, /\*CELL DOWN : 12\*/);
+  assert.doesNotMatch(split.siteDownMessage, /\*UPDATE RING POTENSI ISOLATED\*/);
+
+  assert.ok(split.linkDownMessage.startsWith('*UPDATE RING POTENSI ISOLATED*'));
+  assert.doesNotMatch(split.linkDownMessage, /============/);
+});
+
+test('013 RTS broadcast routing normalizes group config, filters Telegram TXT & Share WA payloads, recalculates totals, and skips zero-outage RTS', () => {
+  assert.deepEqual(
+    parseRtsNamesInput(' Freeddy Daryanto,  Arya Gathot Sasangka ; freeddy daryanto '),
+    ['Freeddy Daryanto', 'Arya Gathot Sasangka']
+  );
+
+  assert.deepEqual(normalizeWaGroupRouting({ group_id: '1@g.us', group_name: 'Internal Main' }), {
+    group_id: '1@g.us',
+    group_name: 'Internal Main',
+    scope: 'main',
+    rts_names: [],
+  });
+
+  assert.deepEqual(
+    normalizeWaGroupRouting({
+      group_id: '2@g.us',
+      group_name: 'Empty RTS Falls Back',
+      scope: 'rts',
+      rts_names: [],
+    }),
+    {
+      group_id: '2@g.us',
+      group_name: 'Empty RTS Falls Back',
+      scope: 'main',
+      rts_names: [],
+    }
+  );
+
+  const siteDownTxt = [
+    '*SITE DOWN VS POWER CENTRAL JAVA NORTH 23-Dec-2026 10:00*',
+    '*TOTAL SITEDOWN : 3*',
+    '',
+    '*SITE DOWN : 3*',
+    '▶️ Freeddy Daryanto / Batang Utara / 14BAG0095 / Follow Up Team',
+    '⚠️ Arya Gathot Sasangka / Brebes Selatan / 14BRS0011 / Team onsite',
+    '▶️ Jujuk Ahmad Afif / Grobogan / 14GRO0014 / Follow Up Team',
+    '',
+    '*ENVA POWER : 2*',
+    '▶️ Freeddy Daryanto / Batang Barat / 14BAG0024 / Battery backup',
+    '▶️ Puji Indriyanto / Pekalongan / 14PKL0009 / PLN Off',
+    '',
+    '*CELL DOWN : 1*',
+    '▶️ Puji Indriyanto / Pemalang / 14PML0001 / Cell Down',
+  ].join('\n');
+
+  const linkDownTxt = [
+    '*UPDATE RING POTENSI ISOLATED*',
+    '*Arya Gathot Sasangka*',
+    '*Site impact: 3 site* | (LINK DOWN | UNI) 14BRS0043_KUBANGJATI_PS',
+    '⇄ (POWER) 14BRS0051_BAROS_BRS_TB',
+    '',
+    '*Jujuk Ahmad Afif*',
+    '*Site impact: 1 site* | (LINK DOWN) 14GRO0099_RING',
+  ].join('\n');
+
+  const knownRts = collectKnownRtsNames({
+    statusData: [{ rts: 'Densi Fajar Kurniawan' }],
+    siteDownText: siteDownTxt,
+    linkDownText: linkDownTxt,
+  });
+  assert.ok(knownRts.includes('Freeddy Daryanto'));
+  assert.ok(knownRts.includes('Arya Gathot Sasangka'));
+  assert.ok(knownRts.includes('Densi Fajar Kurniawan'));
+
+  // Main group receives exact unmodified payloads
+  const mainResolved = resolveGroupBroadcastMessages({
+    group: { group_id: 'main@g.us', group_name: 'Internal Utama', scope: 'main', rts_names: [] },
+    siteDownMessage: siteDownTxt,
+    linkDownMessage: linkDownTxt,
+  });
+  assert.equal(mainResolved.skipped, false);
+  assert.equal(mainResolved.messages.length, 2);
+  assert.equal(mainResolved.messages[0], siteDownTxt);
+  assert.equal(mainResolved.messages[1], linkDownTxt);
+
+  // Single RTS group recalculates totals & drops zero-match buckets
+  const singleRtsFiltered = filterSiteDownMessageForRts(siteDownTxt, ['freeddy daryanto']);
+  assert.match(singleRtsFiltered, /\*TOTAL SITEDOWN : 1\*/);
+  assert.match(singleRtsFiltered, /\*SITE DOWN : 1\*/);
+  assert.match(singleRtsFiltered, /\*ENVA POWER : 1\*/);
+  assert.doesNotMatch(singleRtsFiltered, /\*CELL DOWN/);
+  assert.doesNotMatch(singleRtsFiltered, /Arya Gathot Sasangka/);
+
+  // Multi-RTS group combines Part 1 & Part 2 cleanly
+  const multiResolved = resolveGroupBroadcastMessages({
+    group: {
+      group_id: 'multi@g.us',
+      group_name: 'Grup Tegal-Grobogan',
+      scope: 'rts',
+      rts_names: ['Arya Gathot Sasangka', 'Jujuk Ahmad Afif'],
+    },
+    siteDownMessage: siteDownTxt,
+    linkDownMessage: linkDownTxt,
+  });
+  assert.equal(multiResolved.skipped, false);
+  assert.equal(multiResolved.messages.length, 2);
+  assert.match(multiResolved.messages[0], /\*TOTAL SITEDOWN : 2\*/);
+  assert.match(multiResolved.messages[0], /\*SITE DOWN : 2\*/);
+  assert.doesNotMatch(multiResolved.messages[0], /ENVA POWER/);
+  assert.match(multiResolved.messages[1], /\*UPDATE RING POTENSI ISOLATED\*/);
+  assert.match(multiResolved.messages[1], /\*Arya Gathot Sasangka\*/);
+  assert.match(multiResolved.messages[1], /\*Jujuk Ahmad Afif\*/);
+
+  // Generate Share WA multi-vendor format filtering
+  const shareWaMsg = [
+    '*SITE DOWN VS POWER CJN 23-Dec-2026 10:00*',
+    '*TOTAL SITEDOWN : 3*',
+    '',
+    '*SITE DOWN MOCN HUAWEI : 2*',
+    '▶️ Imam Suryadi / Bumiayu 2 / 14PWT0110 / SMALL HUB SITE / HIGH / 2026-12-23 | FU Team',
+    '▶️ Sriyono / Wonogiri 2 / 14WNG0137 / END SITE / MEDIUM / 2026-12-23 | ',
+    '',
+    '*SITE DOWN MOCN NOKIA : 1*',
+    '▶️ Dwi Sri Murdoko / Magelang 2 / 14MKG0096 / SMALL HUB SITE / HIGH / 2026-12-23 | FU Team',
+  ].join('\n');
+  const shareWaForImam = filterSiteDownMessageForRts(shareWaMsg, ['Imam Suryadi']);
+  assert.match(shareWaForImam, /\*TOTAL SITEDOWN : 1\*/);
+  assert.match(shareWaForImam, /\*SITE DOWN MOCN HUAWEI : 1\*/);
+  assert.doesNotMatch(shareWaForImam, /\*SITE DOWN MOCN NOKIA/);
+
+  // Ring-only match skips empty Part 1 and delivers only Part 2
+  assert.equal(filterLinkDownMessageForRts(linkDownTxt, ['Arya Gathot Sasangka']).includes('*Jujuk Ahmad Afif*'), false);
+
+  // Zero-outage RTS gets skipped automatically
+  const skippedResolved = resolveGroupBroadcastMessages({
+    group: {
+      group_id: 'solo@g.us',
+      group_name: 'RTS Solo Quiet',
+      scope: 'rts',
+      rts_names: ['Densi Fajar Kurniawan'],
+    },
+    siteDownMessage: siteDownTxt,
+    linkDownMessage: linkDownTxt,
+  });
+  assert.equal(skippedResolved.skipped, true);
+  assert.deepEqual(skippedResolved.messages, []);
+
+  // Broadcast preview scope banner renders in template
+  const tabHtml = renderWhatsAppBroadcastTab();
+  assert.match(tabHtml, /id="wa-preview-scope-banner"/);
+  assert.match(tabHtml, /id="btn-wa-exit-group-preview"/);
 });
 

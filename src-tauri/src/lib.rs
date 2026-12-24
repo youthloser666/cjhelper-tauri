@@ -1,10 +1,12 @@
 mod commands;
 mod master_parser;
 mod street_view;
+mod telegram_txt;
 mod wa_bridge;
 
 use commands::*;
 use street_view::*;
+use telegram_txt::*;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -45,8 +47,16 @@ pub fn run() {
             apply_site_changes,
             handover_sites_batch,
             load_mplane_excel,
-            auto_load_default_dbs
+            auto_load_default_dbs,
+            get_default_telegram_download_dir,
+            pick_telegram_watch_folder,
+            scan_latest_telegram_txt
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                wa_bridge::stop_existing_wa_server();
+            }
+        });
 }

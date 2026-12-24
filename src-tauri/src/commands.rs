@@ -1,7 +1,7 @@
 use crate::master_parser::{
-    classify_master_snapshot_status, extract_master_traffic, extract_usable_cell,
-    find_site_id_column, get_column_value, parse_master_table, resolve_master_field,
-    MasterDataFrame, MasterParseOutcome,
+    classify_master_snapshot_status, extract_master_rca, extract_master_traffic,
+    extract_usable_cell, find_site_id_column, get_column_value, parse_master_table,
+    resolve_master_field, MasterDataFrame, MasterParseOutcome,
 };
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
@@ -200,6 +200,7 @@ pub struct SiteStatus {
     pub start_time: String,
     pub agging: String,
     pub remark: String,
+    pub rca: String,
     pub start_timestamp: i64,
     pub old_site: String,
     pub category: String,
@@ -999,7 +1000,11 @@ fn build_site_status_entry(
     if ol.is_empty() {
         ol = lookup_db_cell(db_lookup, db_df, ns_upper, old_site_idx);
     }
-    let mut cat = resolve_master_field(row, &[&["CATEGORY"], &["CATEG"], &["HUB", "TYPE"]], &[]);
+    let mut cat = resolve_master_field(
+        row,
+        &[&["CATEGORY"], &["CATEG"], &["HUB", "TYPE"]],
+        &["RCA"],
+    );
     if cat.is_empty() {
         cat = extract_usable_cell(&lookup_db_cell(db_lookup, db_df, ns_upper, hub_type_idx));
     }
@@ -1033,6 +1038,7 @@ fn build_site_status_entry(
     }
     let rts = resolve_master_field(row, &[&["RTS"], &["RTS", "NAME"]], &[]);
     let rem = resolve_master_field(row, &[&["REMARK"], &["REMARKS"]], &[]);
+    let rca = extract_master_rca(row);
     let imp = resolve_master_field(row, &[&["IMPACT", "SITE"], &["IMPACT"]], &[]);
     let start_ts = parse_start_timestamp(&st, formats, last_fmt_idx);
 
@@ -1047,6 +1053,7 @@ fn build_site_status_entry(
         start_time: fmt_st(&st),
         agging: agg,
         remark: rem,
+        rca,
         start_timestamp: start_ts,
         old_site: ol,
         category: cat,

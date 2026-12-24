@@ -66,6 +66,15 @@ export function createTauriBridge({ invoke } = {}) {
     getWhatsAppGroups: () => callCommand('wa_groups'),
     logoutWhatsApp: () => callCommand('wa_logout'),
     broadcastWhatsApp: (payload) => callCommand('wa_broadcast', payload),
+
+    // 5. Telegram Broadcast TXT Watch Commands
+    getDefaultTelegramDownloadDir: () => callCommand('get_default_telegram_download_dir'),
+    pickTelegramWatchFolder: () => callCommand('pick_telegram_watch_folder'),
+    scanLatestTelegramTxt: (folderPath, regionToken = '') =>
+      callCommand('scan_latest_telegram_txt', {
+        folderPath,
+        regionToken: regionToken || null,
+      }),
   };
 }
 

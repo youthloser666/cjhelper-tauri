@@ -209,9 +209,33 @@ test('T028 TE contacts and WA groups services validate CRUD, duplicate checks, f
   ];
   assert.equal(filterWaGroups(waGroups, 'solo').length, 1);
 
-  const selectedIds = new Set(['123@g.us']);
-  assert.deepEqual(buildSavedWaGroupsPayload(waGroups, selectedIds), [
-    { group_id: '123@g.us', group_name: 'NOC CJN' },
+  const selectedIds = new Set(['123@g.us', '456@g.us']);
+  const routingByGroupId = new Map([
+    ['123@g.us', { scope: 'main', rts_names: [] }],
+    ['456@g.us', { scope: 'rts', rts_names: ['Arif Nur Budisetiyo', 'Densi Fajar Kurniawan'] }],
+  ]);
+  assert.deepEqual(buildSavedWaGroupsPayload(waGroups, selectedIds, routingByGroupId), [
+    {
+      group_id: '123@g.us',
+      group_name: 'NOC CJN',
+      scope: 'main',
+      rts_names: [],
+    },
+    {
+      group_id: '456@g.us',
+      group_name: 'Monitoring Solo',
+      scope: 'rts',
+      rts_names: ['Arif Nur Budisetiyo', 'Densi Fajar Kurniawan'],
+    },
+  ]);
+
+  assert.deepEqual(buildSavedWaGroupsPayload(waGroups, new Set(['123@g.us'])), [
+    {
+      group_id: '123@g.us',
+      group_name: 'NOC CJN',
+      scope: 'main',
+      rts_names: [],
+    },
   ]);
   assert.equal(formatWaGroupCountLabel({ total: 2, visible: 1, selected: 1, filter: 'solo' }), '1/2 (1 terpilih)');
   assert.equal(formatWaGroupCountLabel({ total: 2, visible: 2, selected: 1, filter: '' }), '1 terpilih');

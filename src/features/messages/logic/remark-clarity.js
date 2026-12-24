@@ -28,6 +28,8 @@ const CONCRETE_ACTION_OR_CAUSE_PATTERN =
 const CONCRETE_TICKET_OR_ELECTRICAL_PATTERN =
   /(?:\b\d+\s*(?:v|a|kva|kw)\b|\b(?:tt|inc|wo|sr)[-\s#:]*\d+|#[a-z0-9_-]{4,})/i;
 
+const PLANNED_FOLLOWUP_PATTERN = /\bplan\s*ts(?:\s*today)?\b/i;
+
 const UNCLEAR_REMARK_PATTERN =
   /\b(follow\s*up(?:\s*team)?|followup(?:\s*team)?|fu(?:\s*team|\s*te)?|f\/u|team\s*otw|otw|eta|on\s*the\s*way|priority|cek|check|checking|recheck|monitor|monitoring|mon|pantau|koordinasi|coord|kordinasi|pending|wait|waiting|tunggu|menunggu|investigate|investigasi|analisa|analysis|tanya|konfirmasi|confirm|belum\s*(?:jelas|tau|tahu|ada|info|update)|blm\s*(?:jelas|tau|tahu|ada|info|update)|no\s*(?:info|update|respon|response)|tbd|wip|open|progress|in\s*progress|masih\s*dicek|proses\s*cek|hold)\b/i;
 
@@ -41,6 +43,10 @@ export function classifyRemarkClarity(rawRemark) {
 
   if (EMPTY_REMARK_PLACEHOLDERS.has(lower)) {
     return 'empty';
+  }
+
+  if (PLANNED_FOLLOWUP_PATTERN.test(trimmed)) {
+    return 'unclear';
   }
 
   if (

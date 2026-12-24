@@ -6,6 +6,7 @@ import {
   formatShortMonthDate,
   formatPivotDate,
   formatBroadcastIsoTimestamp,
+  formatHideTimestamp,
   calculatePivotAging,
 } from '../../../src/shared/utils/date-time.js';
 
@@ -57,5 +58,12 @@ describe('date-time helpers', () => {
     assert.equal(formatBroadcastIsoTimestamp('2026-11-07 17:04:00'), '2026-11-07 17:04:00');
     assert.equal(formatBroadcastIsoTimestamp(''), '');
     assert.equal(formatBroadcastIsoTimestamp(0, 'not-a-date'), 'not-a-date');
+
+    const marchEpochUtc = Math.floor(Date.UTC(2026, 2, 7, 9, 4, 5) / 1000);
+    assert.equal(formatHideTimestamp('05-09-2026 08:05:09'), '2026-9-5 08:05:09');
+    assert.equal(formatHideTimestamp('2026-09-05 08:05:09 p'), '2026-9-5 08:05:09');
+    assert.equal(formatHideTimestamp('24/12/2026 14:05'), '2026-12-24 14:05:00');
+    assert.equal(formatHideTimestamp('', marchEpochUtc), '2026-3-7 09:04:05');
+    assert.equal(formatHideTimestamp('-'), '');
   });
 });

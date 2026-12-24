@@ -90,7 +90,8 @@ pub fn find_wa_server_executable(app: &tauri::AppHandle) -> Option<PathBuf> {
     resolve_first_existing_wa_server(&candidates)
 }
 
-fn stop_existing_wa_server() {
+/// Requests graceful HTTP shutdown on port 3579 and ensures any lingering `wa_server.exe` process exits on Windows.
+pub fn stop_existing_wa_server() {
     let addr: SocketAddr = ([127, 0, 0, 1], 3579).into();
     let timeout = Duration::from_millis(150);
 
@@ -103,20 +104,18 @@ fn stop_existing_wa_server() {
         std::thread::sleep(Duration::from_millis(200));
     }
 
-    // If an older or stuck wa_server.exe is still bound to port 3579, terminate it cleanly on Windows.
-    if TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok() {
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            let _ = Command::new("taskkill")
-                .args(["/F", "/IM", "wa_server.exe"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW)
-                .status();
-            std::thread::sleep(Duration::from_millis(200));
-        }
+    // Always sweep lingering `wa_server.exe` processes on Windows so installer upgrades never hit locked binaries.
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = Command::new("taskkill")
+            .args(["/F", "/IM", "wa_server.exe"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        std::thread::sleep(Duration::from_millis(150));
     }
 }
 

@@ -832,6 +832,123 @@ body.light .badge-chip-purple {
   justify-content: space-between;
 }
 
+.wa-tg-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--bdr);
+  flex-wrap: wrap;
+}
+
+.wa-tg-folder-label {
+  font-size: 10px;
+  color: var(--txt-2);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-tg-marker-input {
+  flex: 1;
+  min-width: 150px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--bdr);
+  border-radius: var(--r-sm, 6px);
+  background: var(--bg-deep);
+  color: var(--txt-1);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.wa-tg-status {
+  font-size: 10px;
+  color: var(--txt-3);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.wa-linkdown-panel {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--bdr);
+  background: var(--bg-surface);
+}
+
+.wa-linkdown-textarea {
+  width: 100%;
+  min-height: 110px;
+  max-height: 180px;
+  resize: vertical;
+  border: none;
+  outline: none;
+}
+
+.wa-grp-scope-select {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--bdr);
+  border-radius: var(--r-sm, 6px);
+  background: var(--bg-surface);
+  color: var(--txt-1);
+  font-size: 11px;
+}
+
+.wa-grp-rts-input {
+  width: 100%;
+  min-width: 190px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--bdr);
+  border-radius: var(--r-sm, 6px);
+  background: var(--bg-surface);
+  color: var(--txt-1);
+  font-size: 11px;
+  box-sizing: border-box;
+}
+
+.wa-grp-rts-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wa-group-scope-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.wa-group-scope-pill--main {
+  background: var(--bg-deep);
+  color: var(--txt-2);
+  border: 1px solid var(--bdr);
+}
+
+.wa-target-row-active {
+  background: var(--accent-dim);
+}
+
+.wa-preview-scope-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--accent-dim);
+  border-bottom: 1px solid var(--bdr);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
 .wa-meta-xs {
   font-size: 9.5px;
   color: var(--txt-3);
@@ -2701,6 +2818,45 @@ body.light #tab-maps .leaflet-popup-content-wrapper {
   line-height: 1.55;
 }
 
+.rca-cfg-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.95fr) minmax(0, 1.45fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.rca-cfg-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.rca-cfg-status--error {
+  color: var(--red);
+}
+
+.rca-cfg-table-wrap {
+  max-height: 460px;
+}
+
+.rca-cfg-code-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rca-cfg-row-actions {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .system-hero-card {
   padding: 22px;
   display: flex;
@@ -2991,13 +3147,43 @@ body.light .update-status-text--accent { color: var(--accent); }
   white-space: nowrap;
 }
 
+.remarks-table .remarks-col-rca {
+  min-width: 175px;
+  white-space: nowrap;
+}
+
+.remarks-rca-select {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--bdr);
+  border-radius: var(--r-sm, 6px);
+  background: var(--bg-surface);
+  color: var(--txt-1);
+  font-family: var(--font-family);
+  font-size: 12px;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.remarks-rca-select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.remarks-rca-select.is-overridden {
+  border-color: var(--accent);
+}
+
 .remarks-table .remarks-col-remark {
-  min-width: 260px;
+  min-width: 210px;
 }
 
 .remarks-edit-input {
   width: 100%;
-  min-width: 220px;
+  min-width: 190px;
   height: 28px;
   padding: 0 9px;
   border: 1px solid var(--bdr);
@@ -3024,6 +3210,17 @@ body.light .update-status-text--accent { color: var(--accent); }
   border-left: 2px solid var(--accent);
 }
 
+.remarks-col-hide {
+  white-space: nowrap;
+}
+
+.remarks-hide-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.remarks-hide-btn,
 .remarks-revert-btn {
   height: 24px;
   padding: 0 8px;

@@ -36,6 +36,7 @@ const HEADER_DETECTION_KEYWORDS: &[&str] = &[
     "AGING",
     "HUB TYPE",
     "TRAFFIC",
+    "RCA",
 ];
 
 const MINIMUM_HEADER_KEYWORD_MATCHES: usize = 3;
@@ -299,9 +300,12 @@ pub fn extract_usable_cell(val: &str) -> String {
     }
 }
 
-/// Resolves Traffic tier (`LOW`, `MEDIUM`, `HIGH`, `VERY HIGH`) prioritizing exact HDUpdate Traffic headers.
-pub fn extract_master_traffic(row: &HashMap<String, String>) -> String {
-    let exact_headers = ["TRAFFIC", "TRAFFIC TIER", "TRAFFIC CLASS", "TIER"];
+fn extract_master_column_by_priority(
+    row: &HashMap<String, String>,
+    exact_headers: &[&str],
+    fallback_keywords: &[&[&str]],
+    excluded_tokens: &[&str],
+) -> String {
     for target in exact_headers {
         for (key, value) in row {
             if key.trim().eq_ignore_ascii_case(target) {
@@ -313,19 +317,39 @@ pub fn extract_master_traffic(row: &HashMap<String, String>) -> String {
         }
     }
 
-    for keywords in [
-        &["TRAFFIC", "TIER"][..],
-        &["TRAFFIC", "CLASS"][..],
-        &["TRAFFIC"][..],
-        &["TIER"][..],
-    ] {
-        let usable = extract_usable_cell(&get_column_value(row, keywords, &["BUCKET"]));
+    for keywords in fallback_keywords {
+        let usable = extract_usable_cell(&get_column_value(row, keywords, excluded_tokens));
         if !usable.is_empty() {
             return usable;
         }
     }
 
     String::new()
+}
+
+/// Resolves Traffic tier (`LOW`, `MEDIUM`, `HIGH`, `VERY HIGH`) prioritizing exact HDUpdate Traffic headers.
+pub fn extract_master_traffic(row: &HashMap<String, String>) -> String {
+    extract_master_column_by_priority(
+        row,
+        &["TRAFFIC", "TRAFFIC TIER", "TRAFFIC CLASS", "TIER"],
+        &[
+            &["TRAFFIC", "TIER"],
+            &["TRAFFIC", "CLASS"],
+            &["TRAFFIC"],
+            &["TIER"],
+        ],
+        &["BUCKET"],
+    )
+}
+
+/// Resolves Root Cause Analysis value from Master query `RCA1`, `RCA Category`, or `RCA` columns.
+pub fn extract_master_rca(row: &HashMap<String, String>) -> String {
+    extract_master_column_by_priority(
+        row,
+        &["RCA1", "RCA CATEGORY", "RCA_CATEGORY", "RCA 1", "RCA_1", "RCA"],
+        &[&["RCA1"], &["RCA", "CATEGORY"], &["RCA"]],
+        &["RCA2", "RCA3", "SUB", "DETAIL", "DESC"],
+    )
 }
 
 /// Finds the canonical primary site identifier column (`NEW SITE` or `SITE ID`) avoiding `OLD` columns.
@@ -572,6 +596,25 @@ mod tests {
         placeholder.insert("TRAFFIC".to_string(), "-".to_string());
         placeholder.insert("SITE CLASS".to_string(), "A".to_string());
         assert_eq!(extract_master_traffic(&placeholder), "");
+    }
+
+    #[test]
+    fn extract_master_rca_reads_rca1_and_rca_category_without_colliding_with_site_category() {
+        let mut rca1_row = HashMap::new();
+        rca1_row.insert("CATEGORY".to_string(), "SMALL HUB SITE".to_string());
+        rca1_row.insert("RCA2".to_string(), "Genset".to_string());
+        rca1_row.insert("RCA1".to_string(), "Power".to_string());
+        assert_eq!(extract_master_rca(&rca1_row), "Power");
+
+        let mut rca_category_row = HashMap::new();
+        rca_category_row.insert("CATEGORY".to_string(), "END SITE".to_string());
+        rca_category_row.insert("RCA Category".to_string(), "Access_Issue".to_string());
+        assert_eq!(extract_master_rca(&rca_category_row), "Access_Issue");
+
+        let mut placeholder_row = HashMap::new();
+        placeholder_row.insert("CATEGORY".to_string(), "END SITE".to_string());
+        placeholder_row.insert("RCA1".to_string(), "-".to_string());
+        assert_eq!(extract_master_rca(&placeholder_row), "");
     }
 
     #[test]

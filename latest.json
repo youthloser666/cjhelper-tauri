@@ -1,11 +1,11 @@
 {
-  "version": "2.0.5",
-  "notes": "Release v2.0.5: Parser Master Data HDUpdate fleksibel (format lama & baru), tab Remarks baru di navbar dengan copy format NEW_SITE REMARK & sinkronisasi real-time ke Broadcast/Messages/Status/Flash Report, Broadcast selalu menampilkan remark di jam ganjil & genap, perbaikan warna belang Light Mode pada Maps/kartu, serta resolusi Street View panorama terdekat.",
-  "pub_date": "2026-12-09T18:35:57Z",
+  "version": "2.0.7",
+  "notes": "Release v2.0.7: Perbaikan installer Windows otomatis menutup sidecar wa_server.exe agar tidak file-lock saat update, RCA Config subtab + aturan 10 kode RCA baru (#P-#S), penyempurnaan layout Remarks (RTS -> Cluster, Aging, Hide, Clarity), Auto TXT Telegram Desktop (CJN/CJS/COMPILED + kirim berurutan Site Down & Link Down), serta Broadcast Routing Grup Utama vs per-RTS dengan click-to-preview dan auto-skip 0 down.",
+  "pub_date": "2026-12-23T04:36:49Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTdi9kM2hOci94cDlSeld0aWtWTGJweVVVOGw2amFScnY0eDgweG90TVF5VHFqMmlDaGRyK2lVakc0MUhMb3FleG1vMldicnZZeTZQMmtkR1NLQzVzbzBmYkloQm9seUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODQxMzU3CWZpbGU6Y2poZWxwZXItYXBwXzIuMC41X3g2NC1zZXR1cC5leGUKWU1jd2R4b0pZNmFrMzFLcXIrRHVOWGVKNnMzY01yZ0h6cDM3UTlpSFMydkVZaFNTYVhFOUZOSE5Td1F0aDBXbG1FK1lGMSsyVlNaVUlUMUpDZjd2Qnc9PQo=",
-      "url": "https://github.com/youthloser666/cjhelper-tauri/releases/download/CJH/cjhelper-app_2.0.5_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTdi9kM2hOci94cHdrZU93NFVjN3Vhb3AvTGVFbFZSa3hMWFl3ODhPSzhrL2YxMGZEdlVxazRqYkVsa0FCd3llek9TQmREMXNSK25FbjZremNtdm52bzMwcGNMb3laVHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDAwNTk5CWZpbGU6Y2poZWxwZXItYXBwXzIuMC43X3g2NC1zZXR1cC5leGUKeDg5bUF2Z1UxV2R6anh1UzFSTDBXT1dRcjVoN1RqTHR2RldMVzN3Vnp0SlhDTWx6S0lKRTdRVHlJM25ZdTBqNE9aV0NoZERsYkErUUJXMjJwVkV2QWc9PQo=",
+      "url": "https://github.com/youthloser666/cjhelper-tauri/releases/download/CJH/cjhelper-app_2.0.7_x64-setup.exe"
     }
   }
 }

@@ -42,7 +42,10 @@ function parseFlexibleTimestamp(rawDateInput) {
     return Number.isNaN(rawDateInput.getTime()) ? null : rawDateInput;
   }
 
-  const trimmed = String(rawDateInput).trim();
+  const trimmed = String(rawDateInput)
+    .replace(/\s*\|\s*/, ' ')
+    .replace(/\s+p$/i, '')
+    .trim();
   if (!trimmed) return null;
 
   // YYYY-MM-DD HH:mm(:ss)? or YYYY-MM-DDTHH:mm(:ss)? without timezone offset
@@ -102,10 +105,15 @@ function parseFlexibleTimestamp(rawDateInput) {
   return Number.isNaN(parsedFallback.getTime()) ? null : parsedFallback;
 }
 
-function formatIsoParts(date, { useUtc = false, includeSeconds = false } = {}) {
+function formatIsoParts(
+  date,
+  { useUtc = false, includeSeconds = false, padMonthAndDay = true } = {}
+) {
   const year = useUtc ? date.getUTCFullYear() : date.getFullYear();
-  const month = padTwoDigits((useUtc ? date.getUTCMonth() : date.getMonth()) + 1);
-  const day = padTwoDigits(useUtc ? date.getUTCDate() : date.getDate());
+  const rawMonth = (useUtc ? date.getUTCMonth() : date.getMonth()) + 1;
+  const rawDay = useUtc ? date.getUTCDate() : date.getDate();
+  const month = padMonthAndDay ? padTwoDigits(rawMonth) : String(rawMonth);
+  const day = padMonthAndDay ? padTwoDigits(rawDay) : String(rawDay);
   const hour = padTwoDigits(useUtc ? date.getUTCHours() : date.getHours());
   const minute = padTwoDigits(useUtc ? date.getUTCMinutes() : date.getMinutes());
   if (!includeSeconds) {
@@ -173,6 +181,43 @@ export function formatBroadcastIsoTimestamp(startTimestamp, fallbackTime = '') {
   if (!parsedDate) return trimmed;
 
   return formatIsoParts(parsedDate, { includeSeconds: true });
+}
+
+/**
+ * Formats an outage start timestamp into `YYYY-M-D HH:mm:ss` (unpadded month/day, 2-digit time)
+ * for Telegram `HIDE` commands.
+ */
+export function formatHideTimestamp(rawTime, startTimestamp = 0) {
+  const cleaned = String(rawTime ?? '')
+    .replace(/\s*\|\s*/, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleaned && cleaned !== '-' && cleaned !== '0') {
+    const parsed = parseFlexibleTimestamp(cleaned);
+    if (parsed) {
+      return formatIsoParts(parsed, { includeSeconds: true, padMonthAndDay: false });
+    }
+    return cleaned;
+  }
+
+  const numericEpoch = Number(startTimestamp);
+  if (
+    startTimestamp !== '' &&
+    startTimestamp !== null &&
+    startTimestamp !== undefined &&
+    Number.isFinite(numericEpoch) &&
+    numericEpoch > 0
+  ) {
+    return formatIsoParts(new Date(numericEpoch * 1000), {
+      useUtc: true,
+      includeSeconds: true,
+      padMonthAndDay: false,
+    });
+  }
+
+  return '';
 }
 
 /**

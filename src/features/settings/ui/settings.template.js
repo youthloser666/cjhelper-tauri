@@ -8,6 +8,7 @@ export function renderOthersTab({ databaseSubtabsMarkup = '' } = {}) {
       <div class="others-shell">
         <div class="others-subnav" id="others-subnav">
           <button type="button" id="subbtn-fmt" class="tb active">Format Config</button>
+          <button type="button" id="subbtn-rca" class="tb">RCA Config</button>
           <button type="button" id="subbtn-wa-mgmt" class="tb">WA Groups</button>
           <button type="button" id="subbtn-wa-te" class="tb">TE Contacts</button>
           <button type="button" id="subbtn-db-edit" class="tb">Edit Database</button>
@@ -103,6 +104,70 @@ export function renderOthersTab({ databaseSubtabsMarkup = '' } = {}) {
 
           ${databaseSubtabsMarkup}
 
+          <!-- RCA Category Mapping Sub-tab -->
+          <div id="subtab-rca" class="subtab-pane subtab-pane-scroll hidden">
+            <div class="msg-head msg-head-card fmt-toolbar-row">
+              <div class="flex-row gap-10">
+                <span class="others-title">RCA Category Mapping</span>
+                <span id="rca-cfg-count" class="remarks-stat-pill">10 Rules</span>
+              </div>
+              <div class="flex-row gap-6">
+                <span id="rca-cfg-status" class="fmt-status-msg"></span>
+                <button type="button" id="btn-rca-cfg-reset" class="tbtn-clr">Reset Default</button>
+              </div>
+            </div>
+
+            <div class="rca-cfg-grid">
+              <div class="ib">
+                <div class="ib-h">Add / Edit RCA Rule</div>
+                <form id="rca-cfg-form" class="fmt-form-stack">
+                  <div class="fmt-row">
+                    <label for="rca-cfg-label-input" class="fmt-row-label">Master Label:</label>
+                    <input
+                      type="text"
+                      id="rca-cfg-label-input"
+                      class="fi flex-1"
+                      placeholder="Contoh: Progress dispatching"
+                    />
+                  </div>
+                  <div class="fmt-row">
+                    <label for="rca-cfg-code-input" class="fmt-row-label">Telegram Code:</label>
+                    <input
+                      type="text"
+                      id="rca-cfg-code-input"
+                      class="fi flex-1"
+                      placeholder="Contoh: #PD"
+                    />
+                  </div>
+                  <div class="rca-cfg-form-actions">
+                    <button type="button" id="btn-rca-cfg-cancel" class="tbtn-clr hidden">Cancel</button>
+                    <button type="submit" id="btn-rca-cfg-save" class="tbtn-p">Add Rule</button>
+                  </div>
+                  <div class="fmt-token-help">
+                    Cocok otomatis terhadap kolom query Master <code>RCA1</code> / <code>RCA Category</code> (spasi, underscore, dan huruf besar/kecil ditoleransi). Nilai lain di luar daftar otomatis bernilai kosong.
+                  </div>
+                </form>
+              </div>
+
+              <div class="ib">
+                <div class="ib-h">Active RCA Categories</div>
+                <div class="scroll-y rca-cfg-table-wrap">
+                  <table class="dt">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Master / Category Label</th>
+                        <th>Telegram Code</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rca-cfg-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- System & Updates Sub-tab -->
           <div id="subtab-system" class="subtab-pane subtab-pane-scroll hidden">
             <div class="msg-head msg-head-card">
@@ -112,7 +177,7 @@ export function renderOthersTab({ databaseSubtabsMarkup = '' } = {}) {
             <div class="ib system-hero-card">
               <div class="system-badge-logo">CJ</div>
               <h3 class="system-version-title">
-                CJHelper Version <span id="app-version-display">2.0.6</span>
+                CJHelper Version <span id="app-version-display">2.0.7</span>
               </h3>
               <p class="system-version-subtitle">
                 Ensure you are using the latest version for the newest features and bug fixes.

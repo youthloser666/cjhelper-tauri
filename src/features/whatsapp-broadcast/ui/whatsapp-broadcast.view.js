@@ -9,13 +9,28 @@ import {
   loadBroadcastLogs,
 } from '../logic/broadcast-log-service.js';
 import { generateShareBroadcastMessage } from '../logic/te-message-generator.js';
+import {
+  normalizeWaGroupRouting,
+  resolveGroupBroadcastMessages,
+} from '../logic/rts-broadcast-router.js';
 import { resolveBroadcastStatuses } from '../../remarks/logic/remark-override-service.js';
+import {
+  buildSequentialBroadcastQueue,
+  buildTelegramTxtSignature,
+  dispatchSequentialGroupBroadcast,
+  loadTelegramTxtConfig,
+  resolveTelegramTxtRegionToken,
+  saveTelegramTxtConfig,
+  shouldProcessTelegramTxt,
+  splitTelegramBroadcastMessages,
+} from '../logic/telegram-txt-service.js';
 import {
   WA_POLL_INTERVALS,
   createWaSessionPoller,
 } from '../logic/wa-session-service.js';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const TG_WATCH_POLL_MS = 4000;
 
 /**
  * Controls the WhatsApp Broadcast tab (`#tab-wa`), session polling, target groups, and logs.
@@ -39,6 +54,20 @@ export function mountWhatsAppBroadcastView({
   const txtPreview = getElementById('txt-wa-preview');
   const charCountEl = getElementById('wa-char-count');
   const btnCopyWa = getElementById('btn-copy-wa');
+  const chkTgWatch = getElementById('chk-wa-tg-watch');
+  const btnTgFolder = getElementById('btn-wa-tg-folder');
+  const tgFolderLabel = getElementById('wa-tg-folder-label');
+  const txtTgMarker = getElementById('txt-wa-tg-marker');
+  const btnTgSync = getElementById('btn-wa-tg-sync');
+  const tgStatusEl = getElementById('wa-tg-status');
+  const previewScopeBanner = getElementById('wa-preview-scope-banner');
+  const previewScopeTextEl = getElementById('wa-preview-scope-text');
+  const btnExitGroupPreview = getElementById('btn-wa-exit-group-preview');
+  const linkDownPanel = getElementById('wa-linkdown-panel');
+  const txtLinkDownPreview = getElementById('txt-wa-linkdown-preview');
+  const linkDownCharCountEl = getElementById('wa-linkdown-char-count');
+  const btnCopyLinkDown = getElementById('btn-wa-copy-linkdown');
+  const btnClearLinkDown = getElementById('btn-wa-clear-linkdown');
   const targetCountEl = getElementById('wa-target-count');
   const targetsTbody = getElementById('wa-targets-tbody');
   const btnWaSend = getElementById('btn-wa-send');
@@ -54,6 +83,13 @@ export function mountWhatsAppBroadcastView({
   let waRegion = 'CJN';
   let hideProgressTimer = null;
   let broadcastLogs = loadBroadcastLogs(storageAdapter);
+  let tgConfig = loadTelegramTxtConfig(storageAdapter);
+  let tgWatchTimer = null;
+  let isTgSyncInFlight = false;
+  let isPreviewFromTelegramTxt = false;
+  let mainSiteDownText = '';
+  let mainLinkDownText = '';
+  let inspectedGroupId = '';
 
   function setStatusIndicatorOnline(isOnline) {
     if (!statusDot) return;
@@ -99,6 +135,11 @@ export function mountWhatsAppBroadcastView({
       regionSeg,
       (nextVal) => {
         waRegion = nextVal || 'CJN';
+        if (isPreviewFromTelegramTxt || tgConfig.enabled) {
+          syncTelegramTxt({ force: true });
+        } else if (txtPreview?.value?.trim()) {
+          generateSharePreview({ manual: true });
+        }
       },
       { buttonSelector: '.pill' }
     );
@@ -118,11 +159,248 @@ export function mountWhatsAppBroadcastView({
     charCountEl.textContent = `${value.length} karakter | ${lines} baris`;
   }
 
-  if (txtPreview) {
-    txtPreview.addEventListener('input', updateCharCount);
+  function updateLinkDownCount() {
+    const value = txtLinkDownPreview?.value || '';
+    const lines = value ? value.split('\n').length : 0;
+    if (linkDownCharCountEl) {
+      linkDownCharCountEl.textContent = `${value.length} karakter | ${lines} baris`;
+    }
+    if (linkDownPanel) {
+      linkDownPanel.classList.toggle('hidden', !value.trim());
+    }
   }
 
-  async function generateSharePreview() {
+  function updateTargetRowHighlight() {
+    if (!targetsTbody) return;
+    const rows = targetsTbody.querySelectorAll('tr[data-group-id]');
+    for (const row of rows) {
+      row.classList.toggle(
+        'wa-target-row-active',
+        Boolean(inspectedGroupId) && row.dataset.groupId === inspectedGroupId
+      );
+    }
+  }
+
+  function applyPreviewPresentation() {
+    const savedGroups = (appStore.getState('waSavedGroups') || []).map(normalizeWaGroupRouting);
+    const inspectedGroup = inspectedGroupId
+      ? savedGroups.find((item) => item.group_id === inspectedGroupId) || null
+      : null;
+
+    if (!inspectedGroup) {
+      inspectedGroupId = '';
+      if (previewScopeBanner) previewScopeBanner.classList.add('hidden');
+      if (txtPreview) {
+        txtPreview.readOnly = false;
+        txtPreview.value = mainSiteDownText;
+        updateCharCount();
+      }
+      if (txtLinkDownPreview) {
+        txtLinkDownPreview.readOnly = false;
+        txtLinkDownPreview.value = mainLinkDownText;
+        updateLinkDownCount();
+      }
+      updateTargetRowHighlight();
+      return;
+    }
+
+    const resolved = resolveGroupBroadcastMessages({
+      group: inspectedGroup,
+      siteDownMessage: mainSiteDownText,
+      linkDownMessage: mainLinkDownText,
+    });
+
+    if (previewScopeBanner) previewScopeBanner.classList.remove('hidden');
+    if (previewScopeTextEl) {
+      if (resolved.scope === 'main') {
+        previewScopeTextEl.textContent = `Preview: ${inspectedGroup.group_name} (UTAMA — Semua RTS)`;
+      } else if (resolved.skipped) {
+        previewScopeTextEl.textContent = `Preview: ${inspectedGroup.group_name} (RTS: ${resolved.rtsNames.join(', ') || '-'}) — 0 down (akan dilewati)`;
+      } else {
+        previewScopeTextEl.textContent = `Preview: ${inspectedGroup.group_name} (RTS: ${resolved.rtsNames.join(', ')})`;
+      }
+    }
+
+    if (txtPreview) {
+      txtPreview.readOnly = true;
+      txtPreview.value = resolved.siteDownMessage;
+      updateCharCount();
+    }
+    if (txtLinkDownPreview) {
+      txtLinkDownPreview.readOnly = true;
+      txtLinkDownPreview.value = resolved.linkDownMessage;
+      updateLinkDownCount();
+    }
+    updateTargetRowHighlight();
+  }
+
+  if (btnExitGroupPreview) {
+    btnExitGroupPreview.addEventListener('click', () => {
+      inspectedGroupId = '';
+      applyPreviewPresentation();
+    });
+  }
+
+  if (txtPreview) {
+    txtPreview.addEventListener('input', () => {
+      if (!inspectedGroupId) {
+        mainSiteDownText = txtPreview.value || '';
+      }
+      updateCharCount();
+    });
+  }
+
+  if (txtLinkDownPreview) {
+    txtLinkDownPreview.addEventListener('input', () => {
+      if (!inspectedGroupId) {
+        mainLinkDownText = txtLinkDownPreview.value || '';
+      }
+      updateLinkDownCount();
+    });
+  }
+
+  function updateTgFolderPresentation() {
+    if (!tgFolderLabel) return;
+    const folder = tgConfig.folderPath || 'Downloads\\Telegram Desktop';
+    const parts = folder.split(/[/\\]/).filter(Boolean);
+    tgFolderLabel.textContent = parts.slice(-2).join('\\') || folder;
+    tgFolderLabel.title = folder;
+  }
+
+  async function resolveWatchFolder() {
+    if (tgConfig.folderPath) return tgConfig.folderPath;
+    if (typeof tauriBridge?.getDefaultTelegramDownloadDir !== 'function') return '';
+    try {
+      const resolved = await tauriBridge.getDefaultTelegramDownloadDir();
+      if (resolved) {
+        tgConfig = saveTelegramTxtConfig(storageAdapter, { folderPath: resolved });
+        updateTgFolderPresentation();
+      }
+      return resolved || '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function syncTelegramTxt({ force = false } = {}) {
+    if (isTgSyncInFlight || typeof tauriBridge?.scanLatestTelegramTxt !== 'function') return;
+    isTgSyncInFlight = true;
+    try {
+      const watchFolder = await resolveWatchFolder();
+      if (!watchFolder) {
+        if (tgStatusEl) tgStatusEl.textContent = 'Folder belum diatur';
+        return;
+      }
+
+      const regionToken = resolveTelegramTxtRegionToken(waRegion);
+      const payload = await tauriBridge.scanLatestTelegramTxt(watchFolder, regionToken);
+      if (!payload) {
+        if (force && tgStatusEl) {
+          tgStatusEl.textContent = `Tidak ada file .txt (${waRegion})`;
+        }
+        return;
+      }
+
+      if (!force && !shouldProcessTelegramTxt(payload, tgConfig)) {
+        return;
+      }
+
+      const split = splitTelegramBroadcastMessages(payload.content, tgConfig.linkDownMarker);
+      mainSiteDownText = split.siteDownMessage;
+      mainLinkDownText = split.linkDownMessage;
+      isPreviewFromTelegramTxt = true;
+      applyPreviewPresentation();
+      tgConfig = saveTelegramTxtConfig(storageAdapter, {
+        lastProcessedSignature: buildTelegramTxtSignature(payload),
+      });
+
+      if (tgStatusEl) {
+        const modeLabel = split.hasSplit ? '2 bagian (SD + Link)' : '1 bagian';
+        tgStatusEl.textContent = `✓ ${payload.file_name} (${modeLabel})`;
+      }
+    } catch (err) {
+      if (tgStatusEl) tgStatusEl.textContent = `Error: ${err}`;
+    } finally {
+      isTgSyncInFlight = false;
+    }
+  }
+
+  function applyTgWatchTimer() {
+    if (tgWatchTimer) {
+      clearInterval(tgWatchTimer);
+      tgWatchTimer = null;
+    }
+    if (tgConfig.enabled) {
+      syncTelegramTxt({ force: false });
+      tgWatchTimer = setInterval(() => {
+        syncTelegramTxt({ force: false });
+      }, TG_WATCH_POLL_MS);
+    }
+  }
+
+  if (chkTgWatch) {
+    chkTgWatch.checked = Boolean(tgConfig.enabled);
+    chkTgWatch.addEventListener('change', () => {
+      tgConfig = saveTelegramTxtConfig(storageAdapter, { enabled: chkTgWatch.checked });
+      if (tgStatusEl) {
+        tgStatusEl.textContent = chkTgWatch.checked ? 'Auto-watch aktif' : 'Idle';
+      }
+      applyTgWatchTimer();
+    });
+  }
+
+  if (txtTgMarker) {
+    txtTgMarker.value = tgConfig.linkDownMarker;
+    txtTgMarker.addEventListener('change', () => {
+      tgConfig = saveTelegramTxtConfig(storageAdapter, { linkDownMarker: txtTgMarker.value });
+      if (isPreviewFromTelegramTxt) {
+        syncTelegramTxt({ force: true });
+      }
+    });
+  }
+
+  if (btnTgFolder) {
+    btnTgFolder.addEventListener('click', async () => {
+      if (typeof tauriBridge?.pickTelegramWatchFolder !== 'function') return;
+      try {
+        const picked = await tauriBridge.pickTelegramWatchFolder();
+        if (!picked) return;
+        tgConfig = saveTelegramTxtConfig(storageAdapter, {
+          folderPath: picked,
+          lastProcessedSignature: '',
+        });
+        updateTgFolderPresentation();
+        await syncTelegramTxt({ force: true });
+      } catch (err) {
+        if (tgStatusEl) tgStatusEl.textContent = `Folder error: ${err}`;
+      }
+    });
+  }
+
+  if (btnTgSync) {
+    btnTgSync.addEventListener('click', () => {
+      syncTelegramTxt({ force: true });
+    });
+  }
+
+  if (btnCopyLinkDown) {
+    btnCopyLinkDown.addEventListener('click', async () => {
+      const value = txtLinkDownPreview?.value || '';
+      if (!value) return;
+      await clipboardAdapter.writeText(value);
+      flashTemporaryFeedback(btnCopyLinkDown, '✓ Copied!');
+    });
+  }
+
+  if (btnClearLinkDown) {
+    btnClearLinkDown.addEventListener('click', () => {
+      inspectedGroupId = '';
+      mainLinkDownText = '';
+      applyPreviewPresentation();
+    });
+  }
+
+  async function generateSharePreview({ manual = false } = {}) {
     try {
       const state = appStore.getState();
       const statuses = await resolveBroadcastStatuses({
@@ -139,17 +417,19 @@ export function mountWhatsAppBroadcastView({
         enableNetdrone: chkNetdrone ? chkNetdrone.checked : false,
       });
 
-      if (txtPreview) {
-        txtPreview.value = waText;
-        updateCharCount();
+      mainSiteDownText = waText;
+      if (manual) {
+        mainLinkDownText = '';
       }
+      isPreviewFromTelegramTxt = false;
+      applyPreviewPresentation();
     } catch (err) {
       console.error('Failed generating WA share text:', err);
     }
   }
 
   if (btnGenWa) {
-    btnGenWa.addEventListener('click', generateSharePreview);
+    btnGenWa.addEventListener('click', () => generateSharePreview({ manual: true }));
   }
 
   if (btnCopyWa) {
@@ -175,30 +455,54 @@ export function mountWhatsAppBroadcastView({
       targetsTbody.innerHTML =
         '<tr><td class="text-center text-subtle py-4">Belum ada grup disimpan.<br><small>Atur di Broadcast Utils</small></td></tr>';
       if (targetCountEl) targetCountEl.textContent = '0 grup terpilih';
+      if (inspectedGroupId) {
+        inspectedGroupId = '';
+        applyPreviewPresentation();
+      }
       return;
     }
 
-    for (const group of savedGroups) {
+    const normalizedGroups = savedGroups.map(normalizeWaGroupRouting);
+    for (const group of normalizedGroups) {
       const tr = document.createElement('tr');
+      tr.dataset.groupId = group.group_id;
+      const badgeClass =
+        group.scope === 'rts'
+          ? 'wa-group-scope-pill'
+          : 'wa-group-scope-pill wa-group-scope-pill--main';
+      const badgeText =
+        group.scope === 'rts'
+          ? group.rts_names.length > 0
+            ? `RTS: ${group.rts_names.join(', ')}`
+            : 'RTS: Belum diatur'
+          : 'UTAMA';
+
       tr.innerHTML = `
         <td class="text-center col-w-40">
           <input type="checkbox" class="wa-target-chk checkbox" data-id="${escapeHtml(group.group_id)}" data-name="${escapeHtml(group.group_name)}" checked>
         </td>
-        <td class="text-sm font-bold text-success">${escapeHtml(group.group_name)}</td>
+        <td class="text-sm font-bold text-success">
+          <div>${escapeHtml(group.group_name)}</div>
+          <div><span class="${badgeClass}">${escapeHtml(badgeText)}</span></div>
+        </td>
       `;
 
       const chk = tr.querySelector('input');
       tr.addEventListener('click', (e) => {
-        if (e.target.tagName !== 'INPUT') {
-          chk.checked = !chk.checked;
-          updateTargetCount();
-        }
+        if (e.target.tagName === 'INPUT') return;
+        inspectedGroupId = inspectedGroupId === group.group_id ? '' : group.group_id;
+        applyPreviewPresentation();
       });
       chk.addEventListener('change', updateTargetCount);
       targetsTbody.appendChild(tr);
     }
 
     updateTargetCount();
+    if (inspectedGroupId) {
+      applyPreviewPresentation();
+    } else {
+      updateTargetRowHighlight();
+    }
   }
 
   function renderMainLogs(logs) {
@@ -316,9 +620,12 @@ export function mountWhatsAppBroadcastView({
 
   if (btnWaSend) {
     btnWaSend.addEventListener('click', async () => {
-      const waText = txtPreview?.value.trim() || '';
-      if (!waText) {
-        alert('Pesan kosong. Generate dulu.');
+      const baseQueue = buildSequentialBroadcastQueue({
+        siteDownMessage: mainSiteDownText,
+        linkDownMessage: mainLinkDownText,
+      });
+      if (baseQueue.length === 0) {
+        alert('Pesan kosong. Generate atau Sync TXT dulu.');
         return;
       }
 
@@ -334,9 +641,35 @@ export function mountWhatsAppBroadcastView({
         return;
       }
 
+      const savedById = new Map(
+        (appStore.getState('waSavedGroups') || [])
+          .map(normalizeWaGroupRouting)
+          .map((item) => [item.group_id, item])
+      );
+
+      const plans = selected.map((sel) => {
+        const savedGroup = savedById.get(sel.group_id) || normalizeWaGroupRouting(sel);
+        const resolved = resolveGroupBroadcastMessages({
+          group: savedGroup,
+          siteDownMessage: mainSiteDownText,
+          linkDownMessage: mainLinkDownText,
+        });
+        return { group: savedGroup, resolved };
+      });
+
+      const confirmLines = plans.map(({ group, resolved }) => {
+        if (resolved.scope === 'main') {
+          return `• ${group.group_name} [UTAMA — ${resolved.messages.length} pesan]`;
+        }
+        const rtsLabel = resolved.rtsNames.join(', ') || '-';
+        if (resolved.skipped) {
+          return `• ${group.group_name} [RTS: ${rtsLabel}] — dilewati (0 down)`;
+        }
+        return `• ${group.group_name} [RTS: ${rtsLabel} — ${resolved.messages.length} pesan]`;
+      });
+
       const confirmMsg =
-        `Kirim pesan ke ${selected.length} grup?\n\n` +
-        selected.map((g) => `• ${g.group_name}`).join('\n');
+        `Kirim broadcast ke ${plans.length} grup?\n\n` + confirmLines.join('\n');
       if (!confirm(confirmMsg)) {
         return;
       }
@@ -354,44 +687,65 @@ export function mountWhatsAppBroadcastView({
         progressContainer.classList.add('open');
       }
 
-      let totalSuccess = 0;
+      let deliveredGroups = 0;
+      let skippedGroups = 0;
+      const sentGroupNames = [];
 
       try {
-        for (let idx = 0; idx < selected.length; idx += 1) {
-          const group = selected[idx];
-          const pct = Math.round(((idx + 1) / selected.length) * 100);
-          if (progressStatus) {
-            progressStatus.textContent = `⏳ Mengirim (${idx + 1}/${selected.length}): ${group.group_name}`;
-          }
+        for (let idx = 0; idx < plans.length; idx += 1) {
+          const { group, resolved } = plans[idx];
+          const pct = Math.round(((idx + 1) / plans.length) * 100);
           if (progressPercent) progressPercent.textContent = `${pct}%`;
           if (progressFill) progressFill.style.width = `${pct}%`;
 
+          if (resolved.skipped || resolved.messages.length === 0) {
+            skippedGroups += 1;
+            if (progressStatus) {
+              progressStatus.textContent = `⏭️ Dilewati (${idx + 1}/${plans.length}): ${group.group_name} (0 down)`;
+            }
+            continue;
+          }
+
+          if (progressStatus) {
+            const stepDesc = resolved.messages.length > 1 ? ' [2 tahap]' : '';
+            const scopeDesc = resolved.scope === 'rts' ? ' [RTS]' : ' [UTAMA]';
+            progressStatus.textContent = `⏳ Mengirim (${idx + 1}/${plans.length}${scopeDesc}${stepDesc}): ${group.group_name}`;
+          }
+
           try {
-            const broadcastResponse = await tauriBridge.broadcastWhatsApp({
-              targets: [{ group_id: group.group_id, message: waText }],
-              delay_ms: 1500,
+            const result = await dispatchSequentialGroupBroadcast({
+              group,
+              messages: resolved.messages,
+              sendWhatsApp: (payload) => tauriBridge.broadcastWhatsApp(payload),
+              delayFn: delay,
             });
-            totalSuccess += broadcastResponse?.success || 0;
+            if (result.sentCount > 0) {
+              deliveredGroups += 1;
+              sentGroupNames.push(group.group_name);
+            }
           } catch (err) {
             console.error(`Gagal mengirim ke ${group.group_name}:`, err);
           }
 
-          if (idx < selected.length - 1) {
+          if (idx < plans.length - 1) {
             await delay(1000);
           }
         }
 
         if (progressStatus) {
-          progressStatus.textContent = `✅ Broadcast Selesai: ${totalSuccess}/${selected.length} berhasil!`;
+          progressStatus.textContent =
+            skippedGroups > 0
+              ? `✅ Broadcast Selesai: ${deliveredGroups} grup terkirim, ${skippedGroups} dilewati (0 down)`
+              : `✅ Broadcast Selesai: ${deliveredGroups}/${plans.length} berhasil!`;
         }
         if (progressPercent) progressPercent.textContent = '100%';
         if (progressFill) progressFill.style.width = '100%';
         if (progressContainer) progressContainer.classList.add('is-done');
 
         const nextLogs = appendBroadcastLog(storageAdapter, broadcastLogs, {
-          success: totalSuccess,
-          total: selected.length,
-          groups: selected.map((g) => g.group_name),
+          success: deliveredGroups,
+          total: plans.length,
+          groups: sentGroupNames,
         });
         syncBroadcastLogs(nextLogs);
 
@@ -414,27 +768,41 @@ export function mountWhatsAppBroadcastView({
   });
 
   const unsubStatusData = appStore.subscribe('statusData', () => {
-    if (appStore.getState('activeTab') === 'tab-wa') {
+    if (appStore.getState('activeTab') === 'tab-wa' && !isPreviewFromTelegramTxt) {
       generateSharePreview();
     }
   });
 
   const offRefreshTab = appStore.on('navigation:changed', ({ targetTabId }) => {
     if (targetTabId === 'tab-wa') {
-      generateSharePreview();
+      if (tgConfig.enabled) {
+        syncTelegramTxt({ force: false });
+      }
+      if (!isPreviewFromTelegramTxt) {
+        generateSharePreview();
+      }
     }
   });
 
   renderWaTargets(appStore.getState('waSavedGroups') || []);
   renderMainLogs(broadcastLogs);
   appStore.setState({ waBroadcastLogs: broadcastLogs });
+  resolveWatchFolder().then(updateTgFolderPresentation);
+  updateTgFolderPresentation();
+  updateLinkDownCount();
+  applyTgWatchTimer();
   sessionPoller.start();
 
   return {
     pollNow: () => sessionPoller.checkOnce(),
     speedUpPoll: () => sessionPoller.start(WA_POLL_INTERVALS.STARTING),
     generateSharePreview,
+    syncTelegramTxt,
     destroy: () => {
+      if (tgWatchTimer) {
+        clearInterval(tgWatchTimer);
+        tgWatchTimer = null;
+      }
       sessionPoller.stop();
       unsubSavedGroups();
       unsubStatusData();

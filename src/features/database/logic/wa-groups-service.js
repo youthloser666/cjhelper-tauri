@@ -1,3 +1,5 @@
+import { normalizeWaGroupRouting } from '../../whatsapp-broadcast/logic/rts-broadcast-router.js';
+
 /**
  * Filters WhatsApp groups by group name substring.
  */
@@ -8,15 +10,28 @@ export function filterWaGroups(waGroups = [], filterText = '') {
 }
 
 /**
- * Maps selected WhatsApp group IDs into the backend saved_groups payload schema.
+ * Maps selected WhatsApp group IDs and optional per-group RTS routing metadata
+ * into normalized `{ group_id, group_name, scope, rts_names }` records.
  */
-export function buildSavedWaGroupsPayload(waGroups = [], selectedGroupIds = new Set()) {
+export function buildSavedWaGroupsPayload(
+  waGroups = [],
+  selectedGroupIds = new Set(),
+  routingByGroupId = {}
+) {
   return waGroups
     .filter((g) => selectedGroupIds.has(g.id))
-    .map((g) => ({
-      group_id: g.id,
-      group_name: g.name,
-    }));
+    .map((g) => {
+      const routing =
+        routingByGroupId instanceof Map
+          ? routingByGroupId.get(g.id) || {}
+          : routingByGroupId?.[g.id] || {};
+      return normalizeWaGroupRouting({
+        group_id: g.id,
+        group_name: g.name,
+        scope: routing.scope ?? g.scope,
+        rts_names: routing.rts_names ?? g.rts_names,
+      });
+    });
 }
 
 /**

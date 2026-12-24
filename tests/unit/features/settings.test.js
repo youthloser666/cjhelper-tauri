@@ -18,6 +18,17 @@ import {
   createInitialUpdaterState,
   reduceUpdaterState,
 } from '../../../src/features/settings/logic/system-updater-service.js';
+import {
+  DEFAULT_RCA_OPTIONS,
+  RCA_CATALOG_STORAGE_KEY,
+  loadRcaCatalog,
+  normalizeRcaCode,
+  removeRcaRule,
+  resetRcaCatalog,
+  saveRcaCatalog,
+  upsertRcaRule,
+} from '../../../src/features/remarks/logic/rca-catalog-service.js';
+import { renderOthersTab } from '../../../src/features/settings/ui/settings.template.js';
 
 function createMemoryJsonStorage(initial = {}) {
   const store = new Map(Object.entries(initial));
@@ -121,5 +132,52 @@ test('T030 system updater state machine handles check, progress percentage, comp
   assert.equal(errState.status, 'error');
   assert.equal(errState.tone, 'error');
   assert.match(errState.statusMessage, /Network timeout/);
+});
+
+test('009 settings template exposes RCA Config subtab and CRUD service persists/validates without altering STORAGE_KEYS', () => {
+  const settingsHtml = renderOthersTab();
+  assert.match(settingsHtml, /id="subbtn-rca"/);
+  assert.match(settingsHtml, /id="subtab-rca"/);
+  assert.match(settingsHtml, /id="rca-cfg-form"/);
+  assert.match(settingsHtml, /id="btn-rca-cfg-reset"/);
+
+  const storage = createMemoryJsonStorage();
+  const initialCatalog = loadRcaCatalog(storage);
+  assert.equal(initialCatalog.length, 10);
+  assert.deepEqual(initialCatalog, DEFAULT_RCA_OPTIONS);
+
+  // Reject invalid/duplicate rules
+  assert.equal(upsertRcaRule(initialCatalog, { label: '', code: '#X' }).ok, false);
+  assert.equal(upsertRcaRule(initialCatalog, { label: 'Bad Code', code: '#P D' }).ok, false);
+  assert.equal(upsertRcaRule(initialCatalog, { label: 'Dup Code', code: '#pd' }).ok, false);
+  assert.equal(upsertRcaRule(initialCatalog, { label: 'progress_dispatching', code: '#ZZ' }).ok, false);
+
+  // Auto-prefixes # and resolves Master query labels dynamically
+  const addRes = upsertRcaRule(initialCatalog, { label: 'Fiber Cut', code: 'fc' });
+  assert.equal(addRes.ok, true);
+  assert.equal(addRes.rule.code, '#FC');
+  saveRcaCatalog(storage, addRes.catalog);
+
+  const persisted = loadRcaCatalog(storage);
+  assert.equal(persisted.length, 11);
+  assert.deepEqual(storage.getJson(RCA_CATALOG_STORAGE_KEY), persisted);
+  assert.equal(normalizeRcaCode('fiber_cut', persisted), '#FC');
+
+  // Edit rule in place preserving position
+  const editRes = upsertRcaRule(persisted, {
+    label: 'Vandalism / Cut',
+    code: '#VC',
+    originalCode: '#FC',
+  });
+  assert.equal(editRes.ok, true);
+  assert.equal(editRes.catalog[10].code, '#VC');
+
+  // Delete rule and Reset Default
+  const afterDelete = removeRcaRule(editRes.catalog, '#VC');
+  assert.equal(afterDelete.length, 10);
+  saveRcaCatalog(storage, editRes.catalog);
+  const reset = resetRcaCatalog(storage);
+  assert.deepEqual(reset, DEFAULT_RCA_OPTIONS);
+  assert.equal(Object.keys(STORAGE_KEYS).length, 11);
 });
 

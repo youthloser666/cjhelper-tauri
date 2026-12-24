@@ -26,7 +26,10 @@ import { initFlashReportView } from '../features/flash-report/ui/flash-report.vi
 
 import {
   applyRemarkOverridesToStatuses,
+  loadRcaCatalog,
+  loadRcaOverrides,
   loadRemarkOverrides,
+  pruneRecoveredRcaOverrides,
   pruneRecoveredRemarkOverrides,
 } from '../features/remarks/logic/remark-override-service.js';
 import { renderRemarksTemplate } from '../features/remarks/ui/remarks.template.js';
@@ -70,6 +73,7 @@ import { mountStreetViewModalView } from '../features/maps/ui/street-view-modal.
 import { loadFormatterSettings } from '../features/settings/logic/formatter-settings-service.js';
 import { renderOthersTab } from '../features/settings/ui/settings.template.js';
 import { mountFormatterSettingsView } from '../features/settings/ui/formatter-settings.view.js';
+import { mountRcaSettingsView } from '../features/settings/ui/rca-settings.view.js';
 import {
   mountOthersSubnav,
   mountSystemSettingsView,
@@ -141,12 +145,15 @@ export async function bootstrapApplication() {
     try {
       const statuses = await tauriBridge.checkSiteStatus();
       const rawStatuses = Array.isArray(statuses) ? statuses : [];
+      const rcaCatalog = loadRcaCatalog(storageAdapter);
       const currentOverrides = loadRemarkOverrides(storageAdapter);
+      const currentRcaOverrides = loadRcaOverrides(storageAdapter, rcaCatalog);
       const activeOverrides = pruneRecoveredRemarkOverrides(
         rawStatuses,
         currentOverrides,
         storageAdapter
       );
+      pruneRecoveredRcaOverrides(rawStatuses, currentRcaOverrides, storageAdapter, rcaCatalog);
       const mergedStatuses = applyRemarkOverridesToStatuses(rawStatuses, activeOverrides);
 
       appStore.setState({ statusData: mergedStatuses });
@@ -334,6 +341,13 @@ export async function bootstrapApplication() {
 
   mountOthersSubnav({ appStore });
   mountFormatterSettingsView({ appStore, storageAdapter });
+  mountRcaSettingsView({
+    appStore,
+    storageAdapter,
+    onRcaCatalogChanged: () => {
+      remarksView?.render?.();
+    },
+  });
   mountSystemSettingsView({ appStore, updaterAdapter });
 
   masterInputView = initMasterInputView({
