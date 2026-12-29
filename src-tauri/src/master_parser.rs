@@ -342,13 +342,33 @@ pub fn extract_master_traffic(row: &HashMap<String, String>) -> String {
     )
 }
 
-/// Resolves Root Cause Analysis value from Master query `RCA1`, `RCA Category`, or `RCA` columns.
+/// Resolves Root Cause Analysis tier-1 value from Master query `RCA1`, `RCA Category`, or `RCA` columns.
 pub fn extract_master_rca(row: &HashMap<String, String>) -> String {
     extract_master_column_by_priority(
         row,
         &["RCA1", "RCA CATEGORY", "RCA_CATEGORY", "RCA 1", "RCA_1", "RCA"],
         &[&["RCA1"], &["RCA", "CATEGORY"], &["RCA"]],
         &["RCA2", "RCA3", "SUB", "DETAIL", "DESC"],
+    )
+}
+
+/// Resolves Root Cause Analysis tier-2 value from Master query `RCA2` / `RCA 2` columns.
+pub fn extract_master_rca2(row: &HashMap<String, String>) -> String {
+    extract_master_column_by_priority(
+        row,
+        &["RCA2", "RCA 2", "RCA_2"],
+        &[&["RCA2"], &["RCA", "2"]],
+        &["CODE", "CARI", "SUB", "RCA3"],
+    )
+}
+
+/// Resolves Root Cause Analysis tier-3 value from Master query `RCA3` / `RCA 3` columns.
+pub fn extract_master_rca3(row: &HashMap<String, String>) -> String {
+    extract_master_column_by_priority(
+        row,
+        &["RCA3", "RCA 3", "RCA_3"],
+        &[&["RCA3"], &["RCA", "3"]],
+        &["CODE", "CARI", "SUB", "RCA2"],
     )
 }
 

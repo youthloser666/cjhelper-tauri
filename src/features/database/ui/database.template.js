@@ -35,6 +35,7 @@ export function renderDatabaseLookupTab() {
     ['IP Mplane BTS', 'db-f-ip-mplane-bts'],
     ['Mplane IP Address', 'db-f-mplane-ip-address'],
     ['Netact MRBTS', 'db-f-netact-mrbts'],
+    ['ID Pelanggan (PLN)', 'db-f-id-pelanggan'],
   ];
 
   return `
@@ -45,6 +46,8 @@ export function renderDatabaseLookupTab() {
           <div class="flex-row gap-5">
             <button type="button" class="cbtn ml-6" id="btn-db-import-mplane"
               title="Import file Nokia MRBTS info (.xlsb / .xlsx) untuk Mplane IP">📁 Import MPlane</button>
+            <button type="button" class="cbtn ml-4" id="btn-db-import-idpel"
+              title="Import file Excel IDPEL (New Site & ID Pelanggan / PLN)">⚡ Import IDPEL</button>
             <button type="button" class="cbtn ml-4" id="btn-db-lookup-handover"
               title="Buka modal handover untuk site yang sedang dilihat">🔄 Handover Site Ini</button>
             <button type="button" class="cbtn ca ml-4" id="btn-db-copy-all">Copy All</button>
@@ -52,8 +55,8 @@ export function renderDatabaseLookupTab() {
         </div>
 
         <div class="db-search-bar">
-          <span class="db-search-label">New Site ID:</span>
-          <input class="sinput db-search-input" id="db-search-input" placeholder="Type Site ID...">
+          <span class="db-search-label">New Site / IDPEL:</span>
+          <input class="sinput db-search-input" id="db-search-input" placeholder="Type Site ID or ID Pelanggan (PLN)...">
           <button type="button" class="tbtn-a db-search-btn" id="btn-db-search">Check</button>
           <button type="button" class="tbtn-clr" id="btn-db-clear">Clear</button>
           <span id="db-search-status" class="db-search-status"></span>
@@ -118,6 +121,7 @@ export function renderOthersDatabaseSubtabs() {
     ['Address:', 'dbe-address'],
     ['Vendor:', 'dbe-vendor'],
     ['Host Name:', 'dbe-host-name'],
+    ['ID Pelanggan (PLN):', 'dbe-id-pelanggan'],
   ];
 
   const rtsEditorFields = [

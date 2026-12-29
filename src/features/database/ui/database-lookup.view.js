@@ -14,6 +14,7 @@ export function mountDatabaseLookupView({
   tauriBridge,
   clipboardAdapter,
   onImportMplane = null,
+  onImportIdpel = null,
   onOpenHandoverSite = null,
 }) {
   const searchInput = getElementById('db-search-input');
@@ -22,6 +23,7 @@ export function mountDatabaseLookupView({
   const searchStatus = getElementById('db-search-status');
   const btnCopyAll = getElementById('btn-db-copy-all');
   const btnImportMplane = getElementById('btn-db-import-mplane');
+  const btnImportIdpel = getElementById('btn-db-import-idpel');
   const btnHandoverSite = getElementById('btn-db-lookup-handover');
 
   const fieldElements = new Map();
@@ -111,6 +113,10 @@ export function mountDatabaseLookupView({
 
   btnImportMplane?.addEventListener('click', () => {
     onImportMplane?.();
+  });
+
+  btnImportIdpel?.addEventListener('click', () => {
+    onImportIdpel?.();
   });
 
   btnHandoverSite?.addEventListener('click', () => {

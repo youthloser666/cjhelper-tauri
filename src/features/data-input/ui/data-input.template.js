@@ -22,6 +22,23 @@ export function renderDataInputTemplate() {
             </div>
           </div>
           <div class="snap-bar">Snapshot: <span class="snap-tag" id="lbl-snapshot">None — hourly auto backup</span></div>
+          <div class="master-excel-bar" id="master-excel-bar">
+            <label class="master-excel-watch-label" title="Pantau otomatis folder untuk file Excel hdupdatecj sheet Update (A:Y)">
+              <input type="checkbox" id="chk-master-excel-watch" class="chk-13">
+              <span>Auto Excel</span>
+            </label>
+            <select id="sel-master-excel-region" class="master-excel-region-select" title="Filter region file Excel Master">
+              <option value="ALL">ALL</option>
+              <option value="CJN">CJN</option>
+              <option value="CJS">CJS</option>
+              <option value="COMPILED">COMPILED</option>
+            </select>
+            <button type="button" class="tbtn wa-btn-sm" id="btn-master-excel-folder">Folder</button>
+            <span id="lbl-master-excel-folder" class="master-excel-folder-label">Downloads\Telegram Desktop</span>
+            <button type="button" class="tbtn-a wa-btn-sm" id="btn-master-excel-sync">Sync Excel</button>
+            <button type="button" class="tbtn wa-btn-sm" id="btn-master-excel-open">Load Excel</button>
+            <span id="lbl-master-excel-status" class="master-excel-status">Idle</span>
+          </div>
           <textarea id="txt-master" class="data-ta flex-1" placeholder="Paste TSV data here..."></textarea>
           <div class="act-bar flex-between">
             <div class="flex-row gap-6">

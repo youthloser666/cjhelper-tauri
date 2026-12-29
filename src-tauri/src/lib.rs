@@ -1,10 +1,12 @@
 mod commands;
+mod master_excel;
 mod master_parser;
 mod street_view;
 mod telegram_txt;
 mod wa_bridge;
 
 use commands::*;
+use master_excel::*;
 use street_view::*;
 use telegram_txt::*;
 
@@ -47,10 +49,14 @@ pub fn run() {
             apply_site_changes,
             handover_sites_batch,
             load_mplane_excel,
+            load_idpel_excel,
             auto_load_default_dbs,
             get_default_telegram_download_dir,
             pick_telegram_watch_folder,
-            scan_latest_telegram_txt
+            scan_latest_telegram_txt,
+            pick_master_excel_file,
+            scan_latest_master_excel,
+            load_master_excel
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

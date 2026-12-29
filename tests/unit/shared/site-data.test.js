@@ -32,23 +32,25 @@ describe('site-data helpers', () => {
     assert.equal(getDatabaseFieldValue(null, ['Site Name']), '—');
   });
 
-  it('builds complete 23-line site database clipboard summary text preserving em-dash defaults', () => {
+  it('builds complete 24-line site database clipboard summary text preserving em-dash defaults', () => {
     const row = {
       'Site ID (New)': 'SMG001',
       'Site Name': 'Semarang Kota',
       'Cluster (MC)': 'Semarang',
       'Vendor': 'Nokia',
+      'ID Pelanggan (PLN)': '521030123456',
     };
 
     const output = buildSiteDatabaseCopyText(row);
     const lines = output.split('\n');
 
-    assert.equal(lines.length, 23);
+    assert.equal(lines.length, 24);
     assert.equal(lines[0], 'Site ID (New): SMG001');
     assert.equal(lines[1], 'Old Site ID: —');
     assert.equal(lines[2], 'Site Name: Semarang Kota');
     assert.equal(lines[7], 'Vendor: Nokia');
     assert.equal(lines[22], 'Netact MRBTS: —');
+    assert.equal(lines[23], 'ID Pelanggan (PLN): 521030123456');
   });
 });
 

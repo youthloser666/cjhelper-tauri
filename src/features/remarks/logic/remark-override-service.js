@@ -7,8 +7,12 @@ import { detectRegion } from '../../../shared/utils/region-detector.js';
 import { formatHideTimestamp } from '../../../shared/utils/date-time.js';
 import {
   DEFAULT_EMPTY_MASTER_RCA,
+  DEFAULT_PROGRESS_DISPATCHING_SUBRCA,
+  DEFAULT_RCA2_OPTIONS,
+  DEFAULT_RCA3_OPTIONS,
   DEFAULT_RCA_OPTIONS,
   RCA_CATALOG_STORAGE_KEY,
+  extractMasterSubRcaValue,
   getRcaOptionByCode,
   loadRcaCatalog,
   normalizeRcaCode,
@@ -38,13 +42,24 @@ export const REMARK_OVERRIDES_STORAGE_KEY = 'cjhelper_remark_overrides';
 export const RCA_OVERRIDES_STORAGE_KEY = 'cjhelper_rca_overrides';
 
 /**
+ * Storage keys for operator-selected RCA2 and RCA3 overrides per DOWN Site ID.
+ * Kept separate from frozen `STORAGE_KEYS` legacy contract.
+ */
+export const RCA2_OVERRIDES_STORAGE_KEY = 'cjhelper_rca2_overrides';
+export const RCA3_OVERRIDES_STORAGE_KEY = 'cjhelper_rca3_overrides';
+
+/**
  * Re-exported canonical RCA catalog APIs for single-entry imports cleanly.
  */
 export const RCA_OPTIONS = DEFAULT_RCA_OPTIONS;
 export {
   DEFAULT_EMPTY_MASTER_RCA,
+  DEFAULT_PROGRESS_DISPATCHING_SUBRCA,
+  DEFAULT_RCA2_OPTIONS,
+  DEFAULT_RCA3_OPTIONS,
   DEFAULT_RCA_OPTIONS,
   RCA_CATALOG_STORAGE_KEY,
+  extractMasterSubRcaValue,
   getRcaOptionByCode,
   loadRcaCatalog,
   normalizeRcaCode,
@@ -99,6 +114,15 @@ function createRcaOverrideNormalizer(catalog = DEFAULT_RCA_OPTIONS) {
     if (trimmed === RCA_CLEAR_SENTINEL) return RCA_CLEAR_SENTINEL;
     return normalizeRcaCode(rawValue, catalog);
   };
+}
+
+function normalizeSubRcaValue(rawValue) {
+  const cleaned = String(rawValue ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.toUpperCase() === RCA_CLEAR_SENTINEL ? RCA_CLEAR_SENTINEL : cleaned;
 }
 
 function sanitizeSiteMap(rawMap, normalizeValue) {
@@ -327,7 +351,148 @@ export function pruneRecoveredRcaOverrides(
   );
 }
 
-function resolveEffectiveRcaState(site, cleanRcaOverrides, catalog = DEFAULT_RCA_OPTIONS) {
+function setSubRcaOverrideByKey(
+  storageAdapter,
+  storageKey,
+  overrides = {},
+  siteId,
+  rawValue,
+  { rawBaseline = '' } = {}
+) {
+  const baseline = normalizeSubRcaValue(rawBaseline);
+  const cleaned = normalizeSubRcaValue(rawValue);
+  const targetValue =
+    cleaned === baseline ? '' : cleaned || (baseline ? RCA_CLEAR_SENTINEL : '');
+
+  return setSiteMapValue(
+    storageAdapter,
+    storageKey,
+    overrides,
+    siteId,
+    targetValue,
+    normalizeSubRcaValue
+  );
+}
+
+export function loadRca2Overrides(storageAdapter) {
+  return loadSiteMap(storageAdapter, RCA2_OVERRIDES_STORAGE_KEY, normalizeSubRcaValue);
+}
+
+export function saveRca2Overrides(storageAdapter, overrides = {}) {
+  return saveSiteMap(storageAdapter, RCA2_OVERRIDES_STORAGE_KEY, overrides, normalizeSubRcaValue);
+}
+
+export function setRca2Override(storageAdapter, overrides = {}, siteId, rawValue, { rawRca2 = '' } = {}) {
+  return setSubRcaOverrideByKey(
+    storageAdapter,
+    RCA2_OVERRIDES_STORAGE_KEY,
+    overrides,
+    siteId,
+    rawValue,
+    { rawBaseline: rawRca2 }
+  );
+}
+
+export function clearRca2Override(storageAdapter, overrides = {}, siteId) {
+  return clearSiteMapKey(storageAdapter, RCA2_OVERRIDES_STORAGE_KEY, overrides, siteId, normalizeSubRcaValue);
+}
+
+export function clearAllRca2Overrides(storageAdapter) {
+  return saveRca2Overrides(storageAdapter, {});
+}
+
+export function pruneRecoveredRca2Overrides(rawStatuses = [], overrides = {}, storageAdapter = null) {
+  return pruneRecoveredSiteMap(
+    rawStatuses,
+    overrides,
+    storageAdapter,
+    RCA2_OVERRIDES_STORAGE_KEY,
+    normalizeSubRcaValue
+  );
+}
+
+export function loadRca3Overrides(storageAdapter) {
+  return loadSiteMap(storageAdapter, RCA3_OVERRIDES_STORAGE_KEY, normalizeSubRcaValue);
+}
+
+export function saveRca3Overrides(storageAdapter, overrides = {}) {
+  return saveSiteMap(storageAdapter, RCA3_OVERRIDES_STORAGE_KEY, overrides, normalizeSubRcaValue);
+}
+
+export function setRca3Override(storageAdapter, overrides = {}, siteId, rawValue, { rawRca3 = '' } = {}) {
+  return setSubRcaOverrideByKey(
+    storageAdapter,
+    RCA3_OVERRIDES_STORAGE_KEY,
+    overrides,
+    siteId,
+    rawValue,
+    { rawBaseline: rawRca3 }
+  );
+}
+
+export function clearRca3Override(storageAdapter, overrides = {}, siteId) {
+  return clearSiteMapKey(storageAdapter, RCA3_OVERRIDES_STORAGE_KEY, overrides, siteId, normalizeSubRcaValue);
+}
+
+export function clearAllRca3Overrides(storageAdapter) {
+  return saveRca3Overrides(storageAdapter, {});
+}
+
+export function pruneRecoveredRca3Overrides(rawStatuses = [], overrides = {}, storageAdapter = null) {
+  return pruneRecoveredSiteMap(
+    rawStatuses,
+    overrides,
+    storageAdapter,
+    RCA3_OVERRIDES_STORAGE_KEY,
+    normalizeSubRcaValue
+  );
+}
+
+function resolveSubRcaTierState({
+  site,
+  siteId,
+  tier,
+  rcaCode,
+  cleanSubOverrides,
+  hasPrebuiltEntry,
+}) {
+  const masterValue = extractMasterSubRcaValue(site, tier);
+  const rawProp = tier === 3 ? 'rawRca3' : 'rawRca2';
+  const entryProp = tier === 3 ? 'rca3' : 'rca2';
+  const explicitRaw = Object.hasOwn(site || {}, rawProp)
+    ? normalizeSubRcaValue(site[rawProp])
+    : '';
+  const baseline =
+    explicitRaw ||
+    masterValue ||
+    (rcaCode === '#PD' ? DEFAULT_PROGRESS_DISPATCHING_SUBRCA : '');
+
+  const hasExplicitOverride = Boolean(siteId && Object.hasOwn(cleanSubOverrides, siteId));
+  const overrideValue = hasExplicitOverride ? cleanSubOverrides[siteId] : '';
+
+  let resolved = baseline;
+  if (hasExplicitOverride) {
+    resolved = overrideValue === RCA_CLEAR_SENTINEL ? '' : overrideValue;
+  } else if (hasPrebuiltEntry && Object.hasOwn(site || {}, entryProp)) {
+    const entryVal = normalizeSubRcaValue(site[entryProp]);
+    resolved = entryVal === RCA_CLEAR_SENTINEL ? '' : entryVal;
+  }
+
+  return {
+    masterSub: masterValue,
+    rawSub: baseline,
+    value: resolved,
+    hasOverride: Boolean(hasExplicitOverride && resolved !== baseline),
+  };
+}
+
+function resolveEffectiveRcaState(
+  site,
+  cleanRcaOverrides,
+  catalog = DEFAULT_RCA_OPTIONS,
+  cleanRca2Overrides = {},
+  cleanRca3Overrides = {}
+) {
   const siteId = normalizeSiteId(site?.new_site ?? site?.site_id ?? '');
   const masterRcaCode = resolveMasterRcaCode(site, catalog);
   const rawRcaCode =
@@ -344,11 +509,35 @@ function resolveEffectiveRcaState(site, cleanRcaOverrides, catalog = DEFAULT_RCA
     rcaCode = entryCode;
   }
 
+  const rca2State = resolveSubRcaTierState({
+    site,
+    siteId,
+    tier: 2,
+    rcaCode,
+    cleanSubOverrides: cleanRca2Overrides,
+    hasPrebuiltEntry: hasExplicitEntryCode,
+  });
+
+  const rca3State = resolveSubRcaTierState({
+    site,
+    siteId,
+    tier: 3,
+    rcaCode,
+    cleanSubOverrides: cleanRca3Overrides,
+    hasPrebuiltEntry: hasExplicitEntryCode,
+  });
+
   return {
     rawRcaCode,
     rcaCode,
     rcaLabel: getRcaOptionByCode(rcaCode, catalog)?.label || '',
     hasRcaOverride: Boolean(hasExplicitOverride && rcaCode !== rawRcaCode),
+    rawRca2: rca2State.rawSub,
+    rca2: rca2State.value,
+    hasRca2Override: rca2State.hasOverride,
+    rawRca3: rca3State.rawSub,
+    rca3: rca3State.value,
+    hasRca3Override: rca3State.hasOverride,
   };
 }
 
@@ -414,6 +603,8 @@ export function filterRemarkEntries(
     regionFilter = 'ALL',
     overrides = {},
     rcaOverrides = {},
+    rca2Overrides = {},
+    rca3Overrides = {},
     rcaCatalog = DEFAULT_RCA_OPTIONS,
   } = {}
 ) {
@@ -423,6 +614,8 @@ export function filterRemarkEntries(
     rcaOverrides,
     createRcaOverrideNormalizer(rcaCatalog)
   );
+  const cleanRca2Overrides = sanitizeSiteMap(rca2Overrides, normalizeSubRcaValue);
+  const cleanRca3Overrides = sanitizeSiteMap(rca3Overrides, normalizeSubRcaValue);
   const query = String(search ?? '').trim().toLowerCase();
   const normalizedRegion = String(regionFilter ?? 'ALL').trim().toUpperCase();
 
@@ -445,10 +638,23 @@ export function filterRemarkEntries(
           ? defaultRemark
           : rawEffective;
       const clarityState = classifyRemarkClarity(effectiveRemark);
-      const { rawRcaCode, rcaCode, rcaLabel, hasRcaOverride } = resolveEffectiveRcaState(
+      const {
+        rawRcaCode,
+        rcaCode,
+        rcaLabel,
+        hasRcaOverride,
+        rawRca2,
+        rca2,
+        hasRca2Override,
+        rawRca3,
+        rca3,
+        hasRca3Override,
+      } = resolveEffectiveRcaState(
         site,
         cleanRcaOverrides,
-        rcaCatalog
+        rcaCatalog,
+        cleanRca2Overrides,
+        cleanRca3Overrides
       );
 
       return {
@@ -461,12 +667,25 @@ export function filterRemarkEntries(
         rawRcaCode,
         rcaCode,
         rcaLabel,
+        rawRca2,
+        rca2,
+        rawRca3,
+        rca3,
         hasRemarkOverride,
         hasRcaOverride,
-        isOverridden: hasRemarkOverride || hasRcaOverride,
+        hasRca2Override,
+        hasRca3Override,
+        isOverridden: hasRemarkOverride || hasRcaOverride || hasRca2Override || hasRca3Override,
       };
     })
-    .filter((entry) => matchesRemarkClarityFilter(entry.remark, clarity))
+    .filter((entry) => {
+      const mode = String(clarity || 'all').toLowerCase();
+      if (mode === 'all' || !mode) return true;
+      if (mode === 'empty') return entry.clarity === 'empty';
+      if (mode === 'unclear') return entry.clarity === 'empty' || entry.clarity === 'unclear';
+      if (mode === 'clear') return entry.clarity === 'clear';
+      return true;
+    })
     .filter((entry) => {
       if (!query) return true;
       const haystack = [
@@ -478,6 +697,8 @@ export function filterRemarkEntries(
         entry.pic,
         entry.rcaCode,
         entry.rcaLabel,
+        entry.rca2,
+        entry.rca3,
         entry.remark,
       ]
         .join(' ')
@@ -500,12 +721,18 @@ export function formatHideSiteCommand(entry = {}) {
 }
 
 /**
- * Formats populated entries for Telegram strictly as `<NEW_SITE> <RCA_CODE> <REMARK>`,
- * omitting the RCA token cleanly when unselected (`<NEW_SITE> <REMARK>`).
+ * Formats populated entries for Telegram matching Excel `Update!V`:
+ * `<NEW_SITE> <RCA1> #2[<RCA2>] #3[<RCA3>] <REMARK>`, omitting empty tags cleanly.
  */
 export function formatRemarksCopyOutput(
   entries = [],
-  { includeEmpty = false, rcaOverrides = {}, rcaCatalog = DEFAULT_RCA_OPTIONS } = {}
+  {
+    includeEmpty = false,
+    rcaOverrides = {},
+    rca2Overrides = {},
+    rca3Overrides = {},
+    rcaCatalog = DEFAULT_RCA_OPTIONS,
+  } = {}
 ) {
   if (!Array.isArray(entries) || entries.length === 0) return '';
 
@@ -513,6 +740,12 @@ export function formatRemarksCopyOutput(
     rcaOverrides,
     createRcaOverrideNormalizer(rcaCatalog)
   );
+  const cleanRca2Overrides = sanitizeSiteMap(rca2Overrides, normalizeSubRcaValue);
+  const cleanRca3Overrides = sanitizeSiteMap(rca3Overrides, normalizeSubRcaValue);
+  const hasAnySubOrRcaOverrides =
+    Object.keys(cleanRcaOverrides).length > 0 ||
+    Object.keys(cleanRca2Overrides).length > 0 ||
+    Object.keys(cleanRca3Overrides).length > 0;
   const seenSiteIds = new Set();
   const lines = [];
 
@@ -529,9 +762,26 @@ export function formatRemarksCopyOutput(
       continue;
     }
 
-    const { rcaCode } = resolveEffectiveRcaState(entry, cleanRcaOverrides, rcaCatalog);
+    let rcaCode;
+    let rca2;
+    let rca3;
+    if (!hasAnySubOrRcaOverrides && entry && Object.hasOwn(entry, 'rawRca2')) {
+      rcaCode = entry.rcaCode || '';
+      rca2 = entry.rca2 || '';
+      rca3 = entry.rca3 || '';
+    } else {
+      ({ rcaCode, rca2, rca3 } = resolveEffectiveRcaState(
+        entry,
+        cleanRcaOverrides,
+        rcaCatalog,
+        cleanRca2Overrides,
+        cleanRca3Overrides
+      ));
+    }
+    const rca2Tag = rca2 ? `#2[${rca2}]` : '';
+    const rca3Tag = rca3 ? `#3[${rca3}]` : '';
     seenSiteIds.add(siteId);
-    lines.push([siteId, rcaCode, sanitizedRemark].filter(Boolean).join(' '));
+    lines.push([siteId, rcaCode, rca2Tag, rca3Tag, sanitizedRemark].filter(Boolean).join(' '));
   }
 
   return lines.join('\n');

@@ -83,10 +83,10 @@ export function mountDatabaseEditorView({
       const data = await tauriBridge.lookupSite(query);
       if (data) {
         currentSiteData = data;
-        currentSiteId = query;
+        currentSiteId = data['Site ID (New)'] || query;
         setStatus(searchStatusEl, 'Site ditemukan!', 'text-grn');
         formContainer?.classList.remove('hidden');
-        populateForm(data, query);
+        populateForm(data, currentSiteId);
       } else {
         currentSiteData = null;
         currentSiteId = '';

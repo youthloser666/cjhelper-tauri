@@ -26,9 +26,13 @@ import { initFlashReportView } from '../features/flash-report/ui/flash-report.vi
 
 import {
   applyRemarkOverridesToStatuses,
+  loadRca2Overrides,
+  loadRca3Overrides,
   loadRcaCatalog,
   loadRcaOverrides,
   loadRemarkOverrides,
+  pruneRecoveredRca2Overrides,
+  pruneRecoveredRca3Overrides,
   pruneRecoveredRcaOverrides,
   pruneRecoveredRemarkOverrides,
 } from '../features/remarks/logic/remark-override-service.js';
@@ -148,12 +152,16 @@ export async function bootstrapApplication() {
       const rcaCatalog = loadRcaCatalog(storageAdapter);
       const currentOverrides = loadRemarkOverrides(storageAdapter);
       const currentRcaOverrides = loadRcaOverrides(storageAdapter, rcaCatalog);
+      const currentRca2Overrides = loadRca2Overrides(storageAdapter);
+      const currentRca3Overrides = loadRca3Overrides(storageAdapter);
       const activeOverrides = pruneRecoveredRemarkOverrides(
         rawStatuses,
         currentOverrides,
         storageAdapter
       );
       pruneRecoveredRcaOverrides(rawStatuses, currentRcaOverrides, storageAdapter, rcaCatalog);
+      pruneRecoveredRca2Overrides(rawStatuses, currentRca2Overrides, storageAdapter);
+      pruneRecoveredRca3Overrides(rawStatuses, currentRca3Overrides, storageAdapter);
       const mergedStatuses = applyRemarkOverridesToStatuses(rawStatuses, activeOverrides);
 
       appStore.setState({ statusData: mergedStatuses });
@@ -260,6 +268,18 @@ export async function bootstrapApplication() {
     }
   }
 
+  async function handleImportIdpelExcel() {
+    try {
+      const filePath = await tauriBridge.pickDatabaseFile();
+      if (!filePath) return;
+
+      const count = await tauriBridge.loadIdpelExcel(filePath);
+      alert(`✅ Berhasil mengimpor IDPEL (PLN) untuk ${count} site.`);
+    } catch (err) {
+      alert(`Gagal mengimpor IDPEL Excel: ${err}`);
+    }
+  }
+
   handoverSiteModalView = mountHandoverSiteModalView({
     appStore,
     tauriBridge,
@@ -318,6 +338,7 @@ export async function bootstrapApplication() {
     tauriBridge,
     clipboardAdapter,
     onImportMplane: handleImportMplaneExcel,
+    onImportIdpel: handleImportIdpelExcel,
     onOpenHandoverSite: (siteId) => handoverSiteModalView.open(siteId, 'single'),
   });
 
@@ -351,6 +372,7 @@ export async function bootstrapApplication() {
   mountSystemSettingsView({ appStore, updaterAdapter });
 
   masterInputView = initMasterInputView({
+    storageAdapter,
     onResetDependentData: () => {
       pivotInputView?.resetPivotData?.();
       netdroneInputView?.resetNetdroneData?.();

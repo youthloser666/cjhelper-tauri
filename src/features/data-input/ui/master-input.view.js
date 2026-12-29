@@ -6,11 +6,22 @@ import {
   prepareMasterPastePayload,
   shouldTriggerAutoSnapshot,
 } from '../logic/master-table-service.js';
+import {
+  buildMasterExcelSignature,
+  formatMasterExcelFeedback,
+  loadMasterExcelConfig,
+  resolveMasterExcelRegionToken,
+  saveMasterExcelConfig,
+  shouldProcessMasterExcel,
+} from '../logic/master-excel-watch-service.js';
+
+const EXCEL_WATCH_POLL_MS = 5000;
 
 /**
- * Manages Data Input sub-tabs, Master Table paste parsing, snapshots, and auto-snapshot schedule.
+ * Manages Data Input sub-tabs, Master Table paste parsing, Excel auto-watch/import, and snapshots.
  */
 export function initMasterInputView({
+  storageAdapter = null,
   onResetDependentData = null,
   onStatusReloadRequired = null,
 } = {}) {
@@ -23,6 +34,179 @@ export function initMasterInputView({
   const statusBar = document.getElementById('status-bar');
   const snapshotLabel = document.getElementById('lbl-snapshot');
   const dashboardMasterCount = document.getElementById('dash-master');
+
+  const chkExcelWatch = document.getElementById('chk-master-excel-watch');
+  const selExcelRegion = document.getElementById('sel-master-excel-region');
+  const btnExcelFolder = document.getElementById('btn-master-excel-folder');
+  const lblExcelFolder = document.getElementById('lbl-master-excel-folder');
+  const btnExcelSync = document.getElementById('btn-master-excel-sync');
+  const btnExcelOpen = document.getElementById('btn-master-excel-open');
+  const lblExcelStatus = document.getElementById('lbl-master-excel-status');
+
+  let excelConfig = loadMasterExcelConfig(storageAdapter);
+  let excelWatchTimer = null;
+  let isExcelSyncInFlight = false;
+
+  function updateExcelFolderLabel() {
+    if (!lblExcelFolder) return;
+    const folder = excelConfig.folderPath || 'Downloads\\Telegram Desktop';
+    const parts = folder.split(/[/\\]/).filter(Boolean);
+    lblExcelFolder.textContent = parts.slice(-2).join('\\') || folder;
+    lblExcelFolder.title = folder;
+  }
+
+  async function resolveExcelWatchFolder() {
+    if (excelConfig.folderPath) return excelConfig.folderPath;
+    if (typeof tauriBridge?.getDefaultTelegramDownloadDir !== 'function') return '';
+    try {
+      const resolved = await tauriBridge.getDefaultTelegramDownloadDir();
+      if (resolved) {
+        excelConfig = saveMasterExcelConfig(storageAdapter, { folderPath: resolved });
+        updateExcelFolderLabel();
+      }
+      return resolved || '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function applyExcelLoadResult(loadResult) {
+    if (!loadResult || loadResult.status === 'EMPTY') {
+      if (lblExcelStatus) lblExcelStatus.textContent = 'Sheet Update kosong';
+      if (statusBar) statusBar.textContent = 'Sheet Update Excel kosong.';
+      return;
+    }
+
+    if (loadResult.status !== 'UNCHANGED') {
+      onResetDependentData?.();
+    }
+
+    if (dashboardMasterCount) {
+      dashboardMasterCount.textContent = loadResult.count;
+    }
+
+    const timeLabel = new Date().toLocaleTimeString('id-ID');
+    const feedback = formatMasterExcelFeedback(loadResult, timeLabel);
+    if (feedback.snapshotText && snapshotLabel) {
+      snapshotLabel.textContent = feedback.snapshotText;
+    }
+    if (statusBar) statusBar.textContent = feedback.statusText;
+    if (lblExcelStatus) lblExcelStatus.textContent = feedback.statusPillText;
+
+    excelConfig = saveMasterExcelConfig(storageAdapter, {
+      lastProcessedSignature: buildMasterExcelSignature(loadResult),
+    });
+
+    await onStatusReloadRequired?.();
+  }
+
+  async function syncLatestExcel({ force = false } = {}) {
+    if (isExcelSyncInFlight || typeof tauriBridge?.scanLatestMasterExcel !== 'function') return;
+    isExcelSyncInFlight = true;
+    try {
+      const watchFolder = await resolveExcelWatchFolder();
+      if (!watchFolder) {
+        if (force && lblExcelStatus) lblExcelStatus.textContent = 'Folder belum diatur';
+        return;
+      }
+
+      const regionToken = resolveMasterExcelRegionToken(excelConfig.region);
+      const latestMeta = await tauriBridge.scanLatestMasterExcel(watchFolder, regionToken);
+      if (!latestMeta) {
+        if (force && lblExcelStatus) {
+          lblExcelStatus.textContent = `Tidak ada Excel Update (${excelConfig.region})`;
+        }
+        return;
+      }
+
+      if (!force && !shouldProcessMasterExcel(latestMeta, excelConfig)) {
+        return;
+      }
+
+      const loadResult = await tauriBridge.loadMasterExcel(latestMeta.file_path);
+      await applyExcelLoadResult(loadResult);
+    } catch (error) {
+      if (force && lblExcelStatus) {
+        lblExcelStatus.textContent = `Error: ${error}`;
+      }
+      if (force && statusBar) {
+        statusBar.textContent = `Error Excel: ${error}`;
+      }
+    } finally {
+      isExcelSyncInFlight = false;
+    }
+  }
+
+  function applyExcelWatchTimer() {
+    if (excelWatchTimer) {
+      clearInterval(excelWatchTimer);
+      excelWatchTimer = null;
+    }
+    if (excelConfig.enabled) {
+      syncLatestExcel({ force: false });
+      excelWatchTimer = setInterval(() => {
+        syncLatestExcel({ force: false });
+      }, EXCEL_WATCH_POLL_MS);
+    }
+  }
+
+  if (chkExcelWatch) {
+    chkExcelWatch.checked = Boolean(excelConfig.enabled);
+    chkExcelWatch.addEventListener('change', () => {
+      excelConfig = saveMasterExcelConfig(storageAdapter, { enabled: chkExcelWatch.checked });
+      if (lblExcelStatus) {
+        lblExcelStatus.textContent = chkExcelWatch.checked ? 'Auto Excel aktif' : 'Idle';
+      }
+      applyExcelWatchTimer();
+    });
+  }
+
+  if (selExcelRegion) {
+    selExcelRegion.value = excelConfig.region || 'ALL';
+    selExcelRegion.addEventListener('change', () => {
+      excelConfig = saveMasterExcelConfig(storageAdapter, {
+        region: selExcelRegion.value,
+        lastProcessedSignature: '',
+      });
+      if (excelConfig.enabled) {
+        syncLatestExcel({ force: true });
+      }
+    });
+  }
+
+  btnExcelFolder?.addEventListener('click', async () => {
+    if (typeof tauriBridge?.pickTelegramWatchFolder !== 'function') return;
+    try {
+      const picked = await tauriBridge.pickTelegramWatchFolder();
+      if (!picked) return;
+      excelConfig = saveMasterExcelConfig(storageAdapter, {
+        folderPath: picked,
+        lastProcessedSignature: '',
+      });
+      updateExcelFolderLabel();
+      await syncLatestExcel({ force: true });
+    } catch (error) {
+      if (lblExcelStatus) lblExcelStatus.textContent = `Folder error: ${error}`;
+    }
+  });
+
+  btnExcelSync?.addEventListener('click', () => {
+    syncLatestExcel({ force: true });
+  });
+
+  btnExcelOpen?.addEventListener('click', async () => {
+    if (typeof tauriBridge?.pickMasterExcelFile !== 'function') return;
+    try {
+      const filePath = await tauriBridge.pickMasterExcelFile();
+      if (!filePath) return;
+      if (statusBar) statusBar.textContent = 'Memuat file Excel...';
+      const loadResult = await tauriBridge.loadMasterExcel(filePath);
+      await applyExcelLoadResult(loadResult);
+    } catch (error) {
+      if (lblExcelStatus) lblExcelStatus.textContent = `Error: ${error}`;
+      if (statusBar) statusBar.textContent = `Gagal memuat Excel: ${error}`;
+    }
+  });
 
   bindSegmentedControl(subtabSegmented, (_selectedValue, clickedButton) => {
     const targetSubtabId = clickedButton?.dataset?.subtarget;
@@ -134,8 +318,19 @@ export function initMasterInputView({
     }
   }, 60000);
 
+  resolveExcelWatchFolder().then(updateExcelFolderLabel);
+  updateExcelFolderLabel();
+  applyExcelWatchTimer();
+
   return {
-    destroy: () => clearInterval(autoSnapshotIntervalId),
+    destroy: () => {
+      clearInterval(autoSnapshotIntervalId);
+      if (excelWatchTimer) {
+        clearInterval(excelWatchTimer);
+        excelWatchTimer = null;
+      }
+    },
+    syncLatestExcel,
     getMasterRowCount: () => Number.parseInt(dashboardMasterCount?.textContent || '0', 10) || 0,
     setDatabaseLoadedInfo: ({ count, fileName }) => {
       const previousLoad = appStore.getState('databaseLoad') || {};

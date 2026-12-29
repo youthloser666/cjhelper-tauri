@@ -4,19 +4,31 @@ import { escapeHtml, getElementById } from '../../../shared/utils/dom-helpers.js
 import { flashTemporaryFeedback } from '../../../shared/utils/feedback.js';
 import {
   DEFAULT_EMPTY_MASTER_REMARK,
+  DEFAULT_PROGRESS_DISPATCHING_SUBRCA,
+  DEFAULT_RCA2_OPTIONS,
+  DEFAULT_RCA3_OPTIONS,
   applyRemarkOverridesToFlashRows,
   applyRemarkOverridesToStatuses,
+  clearAllRca2Overrides,
+  clearAllRca3Overrides,
   clearAllRcaOverrides,
   clearAllRemarkOverrides,
+  clearRca2Override,
+  clearRca3Override,
   clearRcaOverride,
   clearRemarkOverride,
+  extractMasterSubRcaValue,
   filterRemarkEntries,
   formatHideSiteCommand,
   formatRemarksCopyOutput,
   getRcaOptionByCode,
+  loadRca2Overrides,
+  loadRca3Overrides,
   loadRcaCatalog,
   loadRcaOverrides,
   loadRemarkOverrides,
+  setRca2Override,
+  setRca3Override,
   setRcaOverride,
   setRemarkOverride,
 } from '../logic/remark-override-service.js';
@@ -63,14 +75,32 @@ export function mountRemarksView({
   const unclearCountEl = getElementById('remarks-unclear-count');
   const editedCountEl = getElementById('remarks-edited-count');
   const copyHintEl = getElementById('remarks-copy-hint');
+  const rca2Datalist = getElementById('remarks-rca2-list');
+  const rca3Datalist = getElementById('remarks-rca3-list');
 
   let activeClarityFilter = 'all';
   let activeSearchQuery = '';
   let rcaCatalog = loadRcaCatalog(storageAdapter);
   let overrides = loadRemarkOverrides(storageAdapter);
   let rcaOverrides = loadRcaOverrides(storageAdapter, rcaCatalog);
+  let rca2Overrides = loadRca2Overrides(storageAdapter);
+  let rca3Overrides = loadRca3Overrides(storageAdapter);
   let currentEntries = [];
   let isSyncingToStore = false;
+
+  function renderSubRcaDatalist(datalistEl, baseOptions = [], activeValues = []) {
+    if (!datalistEl) return;
+    const seen = new Set();
+    const options = [];
+    for (const val of [...baseOptions, ...activeValues]) {
+      const cleaned = String(val ?? '').trim();
+      const key = cleaned.toLowerCase();
+      if (!cleaned || seen.has(key)) continue;
+      seen.add(key);
+      options.push(`<option value="${escapeHtml(cleaned)}"></option>`);
+    }
+    datalistEl.innerHTML = options.join('');
+  }
 
   function updateSummaryCounters() {
     const statuses = appStore.getState('statusData') || [];
@@ -81,13 +111,19 @@ export function mountRemarksView({
       regionFilter,
       overrides,
       rcaOverrides,
+      rca2Overrides,
+      rca3Overrides,
       rcaCatalog,
     });
 
     const emptyCount = allDown.filter((item) => item.clarity === 'empty').length;
     const unclearCount = allDown.filter((item) => item.clarity === 'unclear').length;
     const editedCount = allDown.filter((item) => item.isOverridden).length;
-    const fillableCopyCount = formatRemarksCopyOutput(currentEntries, { rcaCatalog })
+    const fillableCopyCount = formatRemarksCopyOutput(currentEntries, {
+      rcaCatalog,
+      rca2Overrides,
+      rca3Overrides,
+    })
       .split('\n')
       .filter(Boolean).length;
 
@@ -96,11 +132,14 @@ export function mountRemarksView({
     if (unclearCountEl) unclearCountEl.textContent = String(unclearCount);
     if (editedCountEl) editedCountEl.textContent = String(editedCount);
     if (copyHintEl) {
-      copyHintEl.textContent = `Output: NEW_SITE [RCA] REMARK (${fillableCopyCount} siap salin)`;
+      copyHintEl.textContent = `Output: NEW_SITE [RCA1 #2[RCA2] #3[RCA3]] REMARK (${fillableCopyCount} siap salin)`;
     }
     if (clearButton) {
       clearButton.disabled =
-        Object.keys(overrides).length === 0 && Object.keys(rcaOverrides).length === 0;
+        Object.keys(overrides).length === 0 &&
+        Object.keys(rcaOverrides).length === 0 &&
+        Object.keys(rca2Overrides).length === 0 &&
+        Object.keys(rca3Overrides).length === 0;
     }
   }
 
@@ -127,6 +166,8 @@ export function mountRemarksView({
     rcaCatalog = loadRcaCatalog(storageAdapter);
     overrides = loadRemarkOverrides(storageAdapter);
     rcaOverrides = loadRcaOverrides(storageAdapter, rcaCatalog);
+    rca2Overrides = loadRca2Overrides(storageAdapter);
+    rca3Overrides = loadRca3Overrides(storageAdapter);
     const statuses = appStore.getState('statusData') || [];
     const regionFilter = appStore.getState('activeRegionFilter') || 'ALL';
 
@@ -136,21 +177,34 @@ export function mountRemarksView({
       regionFilter,
       overrides,
       rcaOverrides,
+      rca2Overrides,
+      rca3Overrides,
       rcaCatalog,
     });
+
+    renderSubRcaDatalist(
+      rca2Datalist,
+      DEFAULT_RCA2_OPTIONS,
+      currentEntries.map((item) => item.rca2)
+    );
+    renderSubRcaDatalist(
+      rca3Datalist,
+      DEFAULT_RCA3_OPTIONS,
+      currentEntries.map((item) => item.rca3)
+    );
 
     updateSummaryCounters();
     if (!tbody) return;
 
     if (statuses.length === 0) {
       tbody.innerHTML =
-        '<tr><td colspan="10" class="text-center text-subtle remarks-empty-cell">Belum ada Master Data diproses. Silakan paste data di tab <strong>Data</strong> terlebih dahulu.</td></tr>';
+        '<tr><td colspan="12" class="text-center text-subtle remarks-empty-cell">Belum ada Master Data diproses. Silakan paste data di tab <strong>Data</strong> terlebih dahulu.</td></tr>';
       return;
     }
 
     if (currentEntries.length === 0) {
       tbody.innerHTML =
-        '<tr><td colspan="10" class="text-center text-subtle remarks-empty-cell">Tidak ada site DOWN yang cocok dengan filter aktif.</td></tr>';
+        '<tr><td colspan="12" class="text-center text-subtle remarks-empty-cell">Tidak ada site DOWN yang cocok dengan filter aktif.</td></tr>';
       return;
     }
 
@@ -185,6 +239,28 @@ export function mountRemarksView({
             aria-label="Pilih RCA untuk ${safeSiteId}"
           >${renderRcaSelectOptionsHtml(entry.rcaCode, rcaCatalog)}</select>
         </td>
+        <td class="remarks-col-subrca">
+          <input
+            type="text"
+            class="remarks-subrca-input remarks-rca2-input${entry.hasRca2Override ? ' is-overridden' : ''}"
+            list="remarks-rca2-list"
+            data-site-id="${safeSiteId}"
+            value="${escapeHtml(entry.rca2)}"
+            placeholder="RCA 2..."
+            aria-label="RCA 2 untuk ${safeSiteId}"
+          />
+        </td>
+        <td class="remarks-col-subrca">
+          <input
+            type="text"
+            class="remarks-subrca-input remarks-rca3-input${entry.hasRca3Override ? ' is-overridden' : ''}"
+            list="remarks-rca3-list"
+            data-site-id="${safeSiteId}"
+            value="${escapeHtml(entry.rca3)}"
+            placeholder="RCA 3..."
+            aria-label="RCA 3 untuk ${safeSiteId}"
+          />
+        </td>
         <td class="remarks-col-remark">
           <input
             type="text"
@@ -218,7 +294,7 @@ export function mountRemarksView({
     tbody.appendChild(fragment);
   }
 
-  function updateRowPresentationInPlace(rowElement, siteId) {
+  function updateRowPresentationInPlace(rowElement, siteId, { syncSubRcaInputs = false } = {}) {
     if (!rowElement) return;
     const matchingEntry = currentEntries.find((item) => item.new_site === siteId);
     const rawRcaCode = matchingEntry?.rawRcaCode || '';
@@ -229,7 +305,26 @@ export function mountRemarksView({
       ? (overrideVal === 'NONE' ? '' : overrideVal)
       : rawRcaCode;
     const hasRcaOverride = Boolean(hasExplicitRcaOverride && activeRcaCode !== rawRcaCode);
-    const isOverridden = hasRemarkOverride || hasRcaOverride;
+
+    const resolveSubState = (tier, subOverrides) => {
+      const masterVal = extractMasterSubRcaValue(matchingEntry, tier);
+      const baseline =
+        masterVal || (activeRcaCode === '#PD' ? DEFAULT_PROGRESS_DISPATCHING_SUBRCA : '');
+      const hasExplicit = Object.hasOwn(subOverrides, siteId);
+      const rawOv = hasExplicit ? subOverrides[siteId] : '';
+      const resolved = hasExplicit ? (rawOv === 'NONE' ? '' : rawOv) : baseline;
+      return {
+        baseline,
+        resolved,
+        hasOverride: Boolean(hasExplicit && resolved !== baseline),
+      };
+    };
+
+    const rca2State = resolveSubState(2, rca2Overrides);
+    const rca3State = resolveSubState(3, rca3Overrides);
+
+    const isOverridden =
+      hasRemarkOverride || hasRcaOverride || rca2State.hasOverride || rca3State.hasOverride;
     rowElement.classList.toggle('remarks-row--overridden', isOverridden);
 
     const inputEl = rowElement.querySelector('.remarks-edit-input');
@@ -240,6 +335,22 @@ export function mountRemarksView({
     const rcaSelectEl = rowElement.querySelector('.remarks-rca-select');
     if (rcaSelectEl) {
       rcaSelectEl.classList.toggle('is-overridden', hasRcaOverride);
+    }
+
+    const rca2InputEl = rowElement.querySelector('.remarks-rca2-input');
+    if (rca2InputEl) {
+      if (syncSubRcaInputs) {
+        rca2InputEl.value = rca2State.resolved;
+      }
+      rca2InputEl.classList.toggle('is-overridden', rca2State.hasOverride);
+    }
+
+    const rca3InputEl = rowElement.querySelector('.remarks-rca3-input');
+    if (rca3InputEl) {
+      if (syncSubRcaInputs) {
+        rca3InputEl.value = rca3State.resolved;
+      }
+      rca3InputEl.classList.toggle('is-overridden', rca3State.hasOverride);
     }
 
     const revertBtn = rowElement.querySelector('.remarks-revert-btn');
@@ -264,31 +375,59 @@ export function mountRemarksView({
       matchingEntry.clarity = clarityState;
       matchingEntry.rcaCode = activeRcaCode;
       matchingEntry.rcaLabel = getRcaOptionByCode(activeRcaCode, rcaCatalog)?.label || '';
+      matchingEntry.rawRca2 = rca2State.baseline;
+      matchingEntry.rca2 = rca2State.resolved;
+      matchingEntry.rawRca3 = rca3State.baseline;
+      matchingEntry.rca3 = rca3State.resolved;
       matchingEntry.hasRemarkOverride = hasRemarkOverride;
       matchingEntry.hasRcaOverride = hasRcaOverride;
+      matchingEntry.hasRca2Override = rca2State.hasOverride;
+      matchingEntry.hasRca3Override = rca3State.hasOverride;
       matchingEntry.isOverridden = isOverridden;
     }
   }
 
   tbody?.addEventListener('input', (event) => {
-    const inputEl = event.target.closest('.remarks-edit-input');
-    if (!inputEl) return;
+    const remarkInputEl = event.target.closest('.remarks-edit-input');
+    if (remarkInputEl) {
+      const siteId = String(remarkInputEl.dataset.siteId || '').trim().toUpperCase();
+      if (!siteId) return;
 
-    const siteId = String(inputEl.dataset.siteId || '').trim().toUpperCase();
+      const matchingEntry = currentEntries.find((item) => item.new_site === siteId);
+      const defaultRemark = matchingEntry?.defaultRemark || DEFAULT_EMPTY_MASTER_REMARK;
+      const nextValue = remarkInputEl.value;
+      const trimmedValue = nextValue.trim();
+      if (trimmedValue && trimmedValue !== defaultRemark) {
+        overrides = setRemarkOverride(storageAdapter, overrides, siteId, nextValue);
+      } else {
+        overrides = clearRemarkOverride(storageAdapter, overrides, siteId);
+      }
+
+      syncOverridesToStore();
+      updateRowPresentationInPlace(remarkInputEl.closest('tr'), siteId);
+      updateSummaryCounters();
+      return;
+    }
+
+    const rca2El = event.target.closest('.remarks-rca2-input');
+    const rca3El = event.target.closest('.remarks-rca3-input');
+    const subInputEl = rca2El || rca3El;
+    if (!subInputEl) return;
+
+    const siteId = String(subInputEl.dataset.siteId || '').trim().toUpperCase();
     if (!siteId) return;
 
     const matchingEntry = currentEntries.find((item) => item.new_site === siteId);
-    const defaultRemark = matchingEntry?.defaultRemark || DEFAULT_EMPTY_MASTER_REMARK;
-    const nextValue = inputEl.value;
-    const trimmedValue = nextValue.trim();
-    if (trimmedValue && trimmedValue !== defaultRemark) {
-      overrides = setRemarkOverride(storageAdapter, overrides, siteId, nextValue);
-    } else {
-      overrides = clearRemarkOverride(storageAdapter, overrides, siteId);
+    if (rca2El) {
+      rca2Overrides = setRca2Override(storageAdapter, rca2Overrides, siteId, rca2El.value, {
+        rawRca2: matchingEntry?.rawRca2 || '',
+      });
+    } else if (rca3El) {
+      rca3Overrides = setRca3Override(storageAdapter, rca3Overrides, siteId, rca3El.value, {
+        rawRca3: matchingEntry?.rawRca3 || '',
+      });
     }
-
-    syncOverridesToStore();
-    updateRowPresentationInPlace(inputEl.closest('tr'), siteId);
+    updateRowPresentationInPlace(subInputEl.closest('tr'), siteId);
     updateSummaryCounters();
   });
 
@@ -304,7 +443,7 @@ export function mountRemarksView({
       rawRcaCode: matchingEntry?.rawRcaCode || '',
       rcaCatalog,
     });
-    updateRowPresentationInPlace(selectEl.closest('tr'), siteId);
+    updateRowPresentationInPlace(selectEl.closest('tr'), siteId, { syncSubRcaInputs: true });
     updateSummaryCounters();
   });
 
@@ -338,6 +477,8 @@ export function mountRemarksView({
 
     overrides = clearRemarkOverride(storageAdapter, overrides, siteId);
     rcaOverrides = clearRcaOverride(storageAdapter, rcaOverrides, siteId, rcaCatalog);
+    rca2Overrides = clearRca2Override(storageAdapter, rca2Overrides, siteId);
+    rca3Overrides = clearRca3Override(storageAdapter, rca3Overrides, siteId);
     syncOverridesToStore();
     renderTable();
   });
@@ -368,15 +509,28 @@ export function mountRemarksView({
   });
 
   clearButton?.addEventListener('click', () => {
-    if (Object.keys(overrides).length === 0 && Object.keys(rcaOverrides).length === 0) return;
+    if (
+      Object.keys(overrides).length === 0 &&
+      Object.keys(rcaOverrides).length === 0 &&
+      Object.keys(rca2Overrides).length === 0 &&
+      Object.keys(rca3Overrides).length === 0
+    ) {
+      return;
+    }
     overrides = clearAllRemarkOverrides(storageAdapter);
     rcaOverrides = clearAllRcaOverrides(storageAdapter);
+    rca2Overrides = clearAllRca2Overrides(storageAdapter);
+    rca3Overrides = clearAllRca3Overrides(storageAdapter);
     syncOverridesToStore();
     renderTable();
   });
 
   copyButton?.addEventListener('click', async () => {
-    const copyText = formatRemarksCopyOutput(currentEntries, { rcaCatalog });
+    const copyText = formatRemarksCopyOutput(currentEntries, {
+      rcaCatalog,
+      rca2Overrides,
+      rca3Overrides,
+    });
     if (!copyText) {
       alert('Belum ada remark terisi yang cocok untuk disalin.');
       return;

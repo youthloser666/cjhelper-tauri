@@ -27,10 +27,18 @@ export function createTauriBridge({ invoke } = {}) {
   return {
     // 1. Data Ingestion, Snapshot & Status Commands
     parsePastedTable: (text) => callCommand('parse_pasted_table', { text }),
+    scanLatestMasterExcel: (folderPath, regionToken = '') =>
+      callCommand('scan_latest_master_excel', {
+        folderPath,
+        regionToken: regionToken || null,
+      }),
+    loadMasterExcel: (path) => callCommand('load_master_excel', { path }),
+    pickMasterExcelFile: () => callCommand('pick_master_excel_file'),
     pickDatabaseFile: () => callCommand('pick_db_file'),
     loadDatabaseExcel: (path) => callCommand('load_db_excel', { path }),
     loadTeContactsExcel: (path) => callCommand('load_te_contacts_excel', { path }),
     loadMplaneExcel: (path) => callCommand('load_mplane_excel', { path }),
+    loadIdpelExcel: (path) => callCommand('load_idpel_excel', { path }),
     autoLoadDefaultDatabases: () => callCommand('auto_load_default_dbs'),
     createDataSnapshot: () => callCommand('snapshot_data'),
     resetDataSnapshot: () => callCommand('reset_snapshot'),

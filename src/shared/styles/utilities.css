@@ -3236,3 +3236,77 @@ body.light .update-status-text--accent { color: var(--accent); }
 .app-mount {
   display: contents;
 }
+
+.master-excel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--bdr);
+}
+
+.master-excel-watch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--txt-1);
+  cursor: pointer;
+}
+
+.master-excel-region-select {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  border: 1px solid var(--bdr);
+  border-radius: var(--r-sm, 6px);
+  background: var(--bg-surface);
+  color: var(--txt-1);
+}
+
+.master-excel-folder-label {
+  font-size: 11px;
+  color: var(--txt-3);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.master-excel-status {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--txt-2);
+}
+
+.remarks-col-subrca {
+  min-width: 150px;
+}
+
+.remarks-subrca-input {
+  width: 100%;
+  min-width: 135px;
+  height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--bdr);
+  border-radius: var(--r-sm, 6px);
+  background: var(--bg-surface);
+  color: var(--txt-1);
+  font-family: var(--font-family);
+  font-size: 12px;
+  box-sizing: border-box;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.remarks-subrca-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.remarks-subrca-input.is-overridden {
+  border-color: var(--accent);
+}

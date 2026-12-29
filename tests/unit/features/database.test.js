@@ -7,6 +7,7 @@ import {
   buildSiteEditPayload,
   extractLookupDisplayFields,
 } from '../../../src/features/database/logic/site-editor-service.js';
+import { renderDatabaseLookupTab } from '../../../src/features/database/ui/database.template.js';
 import {
   createInitialSiteChangesState,
   loadSiteChangesAutosave,
@@ -96,8 +97,21 @@ test('T028 site editor extracts exact + alternate DB columns and builds update_s
     ...fields,
     te_name: '  Siti Baru  ',
     te_phone: ' 089999999 ',
+    id_pelanggan: ' 521030123456 ',
   });
   assert.equal(payload.site_id, '21SMG0001');
+  assert.equal(payload.id_pelanggan, '521030123456');
+
+  const display = extractLookupDisplayFields({
+    ...row,
+    'ID Pelanggan (PLN)': '521030123456',
+  });
+  assert.equal(display['id-pelanggan'], '521030123456');
+
+  const dbHtml = renderDatabaseLookupTab();
+  assert.match(dbHtml, /id="btn-db-import-idpel"/);
+  assert.match(dbHtml, /id="db-f-id-pelanggan"/);
+  assert.match(dbHtml, /New Site or ID Pelanggan|Type Site ID or ID Pelanggan/);
   assert.equal(payload.te_name, 'Siti Baru');
   assert.equal(payload.te_phone, '089999999');
 

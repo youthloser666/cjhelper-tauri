@@ -10,6 +10,138 @@ export const RCA_CATALOG_STORAGE_KEY = 'cjhelper_rca_catalog';
 export const DEFAULT_EMPTY_MASTER_RCA = '#PD';
 
 /**
+ * Default RCA2 & RCA3 value automatically applied when RCA1 resolves to `#PD` (`Progress dispatching`).
+ */
+export const DEFAULT_PROGRESS_DISPATCHING_SUBRCA = 'Progress dispatching';
+
+/**
+ * Canonical RCA2 option suggestions derived from Excel `Update` & `RCA3List`.
+ */
+export const DEFAULT_RCA2_OPTIONS = Object.freeze([
+  'Progress dispatching',
+  'PLN_Issue',
+  'Non_PLN_Issue',
+  'FO_Cut',
+  'MW',
+  'VSAT',
+  'Metro-E',
+  'DWDM',
+  'Harfware Visit',
+  'Software Remote',
+  'CR',
+  'Consumable',
+  'Non Consumable',
+  'Blocking_Access',
+  'Limited_Access',
+  'Commcase',
+  'Fire',
+  'Flood',
+  'Earthquake',
+  'Bridge Collapse',
+  'Landslide',
+  'Thunder Storm',
+  'Nodal_Impact',
+]);
+
+/**
+ * Canonical RCA3 option suggestions derived from Excel `RCA3List` & `Update`.
+ */
+export const DEFAULT_RCA3_OPTIONS = Object.freeze([
+  'Progress dispatching',
+  'PLN Long Outage',
+  'PLN Unstable',
+  'PLN Payment',
+  'KWH Burnt',
+  'Battery',
+  'Genset',
+  'MCB',
+  'ACPDB',
+  'KWH',
+  'Rectifier',
+  'Solar Panel',
+  'High Temp',
+  'Low RSL',
+  'Cable Connection',
+  'Interference',
+  'Congestion Link',
+  'RAN',
+  'MW',
+  'IP',
+  'New_Site',
+  'Dismantled',
+  'Upgrade',
+  'Relocation',
+  'PTI',
+  'MITRATEL',
+  'ABIA',
+  'AVHA',
+  'RECTY',
+  'FXDB',
+  'Fan Cisco',
+  'Power Cable',
+  'Jumper',
+  'Connector',
+  'CPRI',
+  'SFP',
+  'Patchcore',
+  'ETH Cable',
+  'Coaxial Cable',
+  'Combiner',
+  'UMPT',
+  'UBBP',
+  'RRU',
+  'IDU',
+  'ODU',
+  'ISV3',
+  'ISM8',
+  'AMIA',
+  'FXED',
+  'FRGU',
+  'Antenna',
+  'Cisco',
+  'ATN',
+  'AHEGG',
+  'ARDA',
+  'AREA',
+  'ARGA',
+  'ASIB',
+  'BBU',
+  'CSCT',
+  'FAN',
+  'FTSE',
+  'FXDD',
+  'Rack Cabinet',
+  'PSU',
+  'Router',
+  'SMU',
+  'UPEU',
+  'TIS',
+  'ALITA',
+  'DMT',
+  'EBTEL',
+  'IBS',
+  'IFORTE',
+  'JLM',
+  'SOKKA',
+  'LTI',
+  'TBG',
+  'UMT',
+  'FIBERSTAR',
+  'UNICOM',
+  'TELKOM',
+  'MTI',
+  'BIT',
+  'BALITOWER',
+  'Nodal_Impact_Power',
+  'Nodal_Impact_Transmission',
+  'Nodal_Impact_Configuration',
+  'Nodal_Impact_Hardware_Faulty',
+  'Nodal_Impact_Stolen',
+  'Nodal_Impact_Access_Issue',
+  'Nodal_Impact_Project',
+]);
+
+/**
  * Default 10-category RCA catalog mirroring the operations Excel formula (`#P` through `#S`).
  */
 export const DEFAULT_RCA_OPTIONS = Object.freeze([
@@ -222,4 +354,20 @@ export function resolveMasterRcaCode(site, catalog = DEFAULT_RCA_OPTIONS) {
     site?.rawRca ?? site?.rca ?? site?.rca1 ?? site?.rca_category ?? site?.rcaCategory ?? '',
     catalog
   );
+}
+
+/**
+ * Extracts normalized Master query `RCA2` or `RCA3` strings while discarding Excel null placeholders.
+ */
+export function extractMasterSubRcaValue(site, tier = 2) {
+  const raw =
+    tier === 3
+      ? site?.rawRca3 ?? site?.rca3 ?? site?.rca_3 ?? ''
+      : site?.rawRca2 ?? site?.rca2 ?? site?.rca_2 ?? '';
+  const trimmed = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed || trimmed === '-' || trimmed === '—' || trimmed === '0' || lower === 'nan' || lower === 'null') {
+    return '';
+  }
+  return trimmed;
 }

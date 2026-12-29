@@ -24,6 +24,7 @@ const DATABASE_COPY_FIELDS = Object.freeze([
   'IP Mplane BTS',
   'Mplane IP Address',
   'Netact MRBTS',
+  'ID Pelanggan (PLN)',
 ]);
 
 function hasNonEmptyValue(value) {

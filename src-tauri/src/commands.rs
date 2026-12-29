@@ -1,7 +1,8 @@
 use crate::master_parser::{
-    classify_master_snapshot_status, extract_master_rca, extract_master_traffic,
-    extract_usable_cell, find_site_id_column, get_column_value, parse_master_table,
-    resolve_master_field, MasterDataFrame, MasterParseOutcome,
+    classify_master_snapshot_status, extract_master_rca, extract_master_rca2,
+    extract_master_rca3, extract_master_traffic, extract_usable_cell, find_site_id_column,
+    get_column_value, parse_master_table, resolve_master_field, MasterDataFrame,
+    MasterParseOutcome,
 };
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,8 @@ pub struct AppState {
     pub db_indices: Mutex<HashMap<String, usize>>, // Cache for column indices
     pub wa_config: Mutex<serde_json::Value>,
     pub mplane_lookup: Mutex<HashMap<String, MplaneInfo>>,
+    pub idpel_lookup: Mutex<HashMap<String, String>>,
+    pub idpel_reverse: Mutex<HashMap<String, String>>,
 }
 
 impl Default for AppState {
@@ -50,6 +53,8 @@ impl Default for AppState {
             db_indices: Mutex::new(HashMap::new()),
             wa_config: Mutex::new(serde_json::json!({ "saved_groups": [] })),
             mplane_lookup: Mutex::new(HashMap::new()),
+            idpel_lookup: Mutex::new(HashMap::new()),
+            idpel_reverse: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -123,6 +128,40 @@ pub struct ParseResult {
     pub status: String,
 }
 
+pub fn apply_master_rows_to_state(state: &AppState, df: DataFrame) -> ParseResult {
+    if df.is_empty() {
+        return ParseResult {
+            count: 0,
+            status: "EMPTY".to_string(),
+        };
+    }
+
+    let count = df.len();
+    let mut master = state.master_df.lock().unwrap();
+    let mut sub_master = state.sub_master_df.lock().unwrap();
+
+    let status = classify_master_snapshot_status(&master, &df);
+    match status {
+        "UNCHANGED" => {}
+        "UPDATED_DETAILS" => {
+            *master = df;
+        }
+        "UPDATED" => {
+            *sub_master = master.clone();
+            *master = df;
+        }
+        _ => {
+            *sub_master = df.clone();
+            *master = df;
+        }
+    }
+
+    ParseResult {
+        count,
+        status: status.to_string(),
+    }
+}
+
 #[tauri::command]
 pub fn parse_pasted_table(state: State<'_, AppState>, text: String) -> Result<ParseResult, String> {
     let df = match parse_master_table(&text)? {
@@ -141,31 +180,7 @@ pub fn parse_pasted_table(state: State<'_, AppState>, text: String) -> Result<Pa
         MasterParseOutcome::Parsed(rows) => rows,
     };
 
-    let count = df.len();
-    let mut master = state.master_df.lock().unwrap();
-    let mut sub_master = state.sub_master_df.lock().unwrap();
-
-    let status = classify_master_snapshot_status(&master, &df);
-    match status {
-        "UNCHANGED" => {}
-        "UPDATED_DETAILS" => {
-            *master = df;
-        }
-        "UPDATED" => {
-            *sub_master = master.clone();
-            *master = df;
-        }
-        _ => {
-            // NEW_BASELINE
-            *sub_master = df.clone();
-            *master = df;
-        }
-    }
-
-    Ok(ParseResult {
-        count,
-        status: status.to_string(),
-    })
+    Ok(apply_master_rows_to_state(&state, df))
 }
 
 #[tauri::command]
@@ -201,6 +216,8 @@ pub struct SiteStatus {
     pub agging: String,
     pub remark: String,
     pub rca: String,
+    pub rca2: String,
+    pub rca3: String,
     pub start_timestamp: i64,
     pub old_site: String,
     pub category: String,
@@ -569,6 +586,9 @@ fn apply_new_db_schema(hdr: &[String], idx: &mut HashMap<String, usize>) {
     if let Some(i) = col_of(hdr, "TRAFFIC") {
         idx.insert("TRAFFIC".to_string(), i);
     }
+    if let Some(i) = col_of(hdr, "PLN ID") {
+        idx.insert("PLN_ID".to_string(), i);
+    }
     idx.insert("__NEW".to_string(), 1); // marker: new schema active
 }
 
@@ -627,6 +647,9 @@ pub fn load_db_excel(state: State<'_, AppState>, path: String) -> Result<usize, 
                 }
                 if h == "HUB TYPE" || h == "HUB_TYPE" {
                     db_indices.entry("HUB_TYPE".to_string()).or_insert(j);
+                }
+                if h == "PLN ID" || h == "PLN_ID" || h == "IDPEL" || h == "ID PELANGGAN" {
+                    db_indices.entry("PLN_ID".to_string()).or_insert(j);
                 }
                 
                 headers.push(h_orig);
@@ -769,9 +792,221 @@ pub fn load_mplane_excel(state: State<'_, AppState>, path: String) -> Result<usi
     Ok(count)
 }
 
+fn format_idpel_cell(cell: &Data) -> String {
+    let raw = match cell {
+        Data::Empty => String::new(),
+        Data::String(s) => s.trim().trim_start_matches('\'').trim().to_string(),
+        Data::Float(f) => {
+            if f.is_finite() && f.fract() == 0.0 {
+                format!("{:.0}", f)
+            } else {
+                f.to_string()
+            }
+        }
+        Data::Int(i) => i.to_string(),
+        _ => cell.to_string().trim().to_string(),
+    };
+    let clean = raw.trim().to_string();
+    let lower = clean.to_lowercase();
+    if clean.is_empty() || clean == "-" || clean == "—" || clean == "0" || lower == "nan" || lower == "null" {
+        String::new()
+    } else {
+        clean
+    }
+}
+
+fn detect_idpel_columns(headers: &[String]) -> (Option<usize>, Option<usize>) {
+    let norm_headers: Vec<String> = headers
+        .iter()
+        .map(|h| h.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase())
+        .collect();
+
+    let site_exact = [
+        "NEW SITE",
+        "NEW_SITE",
+        "NEW SITE ID",
+        "SITE ID MSH",
+        "SITE ID*",
+        "SITE ID",
+        "SITE_ID",
+    ];
+    let site_idx = site_exact
+        .iter()
+        .find_map(|target| norm_headers.iter().position(|h| h == target))
+        .or_else(|| {
+            norm_headers.iter().position(|h| {
+                h.contains("SITE") && (h.contains("ID") || h.contains("NEW")) && !h.contains("OLD")
+            })
+        });
+
+    let idpel_exact = [
+        "IDPEL",
+        "ID_PEL",
+        "ID PEL",
+        "ID PELANGGAN",
+        "ID_PELANGGAN",
+        "PLN ID",
+        "PLN_ID",
+        "ID PLN",
+        "PLN",
+        "NO PELANGGAN",
+    ];
+    let idpel_idx = idpel_exact
+        .iter()
+        .find_map(|target| norm_headers.iter().position(|h| h == target))
+        .or_else(|| {
+            norm_headers
+                .iter()
+                .position(|h| h.contains("IDPEL") || h.contains("PELANGGAN") || h.contains("PLN ID"))
+        });
+
+    (site_idx, idpel_idx)
+}
+
+fn rebuild_idpel_reverse(lookup: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut reverse = HashMap::with_capacity(lookup.len());
+    for (site_id, idpel) in lookup {
+        let key = idpel.trim().to_uppercase();
+        if !key.is_empty() && !reverse.contains_key(&key) {
+            reverse.insert(key, site_id.clone());
+        }
+    }
+    reverse
+}
+
+fn apply_idpel_cache_from_dir(config_dir: &std::path::Path, state: &AppState) -> usize {
+    let cache_path = config_dir.join("idpel_cache.json");
+    if !cache_path.exists() {
+        return 0;
+    }
+    let Ok(content) = std::fs::read_to_string(&cache_path) else {
+        return 0;
+    };
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&content) else {
+        return 0;
+    };
+    let Some(items) = parsed.get("mappings").and_then(|v| v.as_array()) else {
+        return 0;
+    };
+
+    let mut map = HashMap::with_capacity(items.len());
+    for item in items {
+        let sid = item
+            .get("site_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_uppercase();
+        let idpel = item
+            .get("idpel")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if !sid.is_empty() && !idpel.is_empty() {
+            map.insert(sid, idpel);
+        }
+    }
+
+    let count = map.len();
+    let reverse = rebuild_idpel_reverse(&map);
+    *state.idpel_lookup.lock().unwrap() = map;
+    *state.idpel_reverse.lock().unwrap() = reverse;
+    count
+}
+
+fn save_idpel_cache_to_dir(
+    config_dir: &std::path::Path,
+    lookup: &HashMap<String, String>,
+) -> Result<(), String> {
+    std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
+    let mut entries: Vec<serde_json::Value> = lookup
+        .iter()
+        .map(|(site_id, idpel)| serde_json::json!({ "site_id": site_id, "idpel": idpel }))
+        .collect();
+    entries.sort_by(|a, b| a["site_id"].as_str().cmp(&b["site_id"].as_str()));
+    let payload = serde_json::json!({ "mappings": entries });
+    let json_str = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+    std::fs::write(config_dir.join("idpel_cache.json"), json_str).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-pub fn auto_load_default_dbs(state: State<'_, AppState>) -> Result<HashMap<String, usize>, String> {
+pub fn load_idpel_excel(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<usize, String> {
+    use tauri::Manager;
+    if path.is_empty() {
+        return Ok(0);
+    }
+    let mut workbook = open_workbook_auto(&path)
+        .map_err(|e| format!("Gagal membuka file Excel IDPEL: {}", e))?;
+    let sheet_names = workbook.sheet_names().to_vec();
+    let sheet_name = sheet_names
+        .iter()
+        .find(|s| {
+            let up = s.to_uppercase();
+            up.contains("IDPEL") || up.contains("PLN")
+        })
+        .cloned()
+        .or_else(|| sheet_names.first().cloned())
+        .ok_or("Sheet tidak ditemukan di file IDPEL")?;
+    let range = workbook.worksheet_range(&sheet_name).map_err(|e| e.to_string())?;
+    let mut rows_iter = range.rows();
+    let Some(header_row) = rows_iter.next() else {
+        return Ok(0);
+    };
+
+    let headers: Vec<String> = header_row.iter().map(|c| c.to_string()).collect();
+    let (site_idx, idpel_idx) = detect_idpel_columns(&headers);
+    let site_idx = site_idx.ok_or("Kolom New Site / Site ID tidak ditemukan di file IDPEL")?;
+    let idpel_idx =
+        idpel_idx.ok_or("Kolom ID Pelanggan / IDPEL / PLN ID tidak ditemukan di file IDPEL")?;
+
+    let mut imported_count = 0usize;
+    let mut merged = state.idpel_lookup.lock().unwrap().clone();
+    for row in rows_iter {
+        let site_id = row
+            .get(site_idx)
+            .map(format_idpel_cell)
+            .unwrap_or_default()
+            .to_uppercase();
+        let idpel = row
+            .get(idpel_idx)
+            .map(format_idpel_cell)
+            .unwrap_or_default();
+        if site_id.is_empty() || idpel.is_empty() {
+            continue;
+        }
+        merged.insert(site_id, idpel);
+        imported_count += 1;
+    }
+
+    let reverse = rebuild_idpel_reverse(&merged);
+    if let Ok(config_dir) = app.path().app_config_dir() {
+        save_idpel_cache_to_dir(&config_dir, &merged)?;
+    }
+
+    *state.idpel_lookup.lock().unwrap() = merged;
+    *state.idpel_reverse.lock().unwrap() = reverse;
+    Ok(imported_count)
+}
+
+#[tauri::command]
+pub fn auto_load_default_dbs(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<HashMap<String, usize>, String> {
+    use tauri::Manager;
     let mut results = HashMap::new();
+
+    if let Ok(config_dir) = app.path().app_config_dir() {
+        let idpel_count = apply_idpel_cache_from_dir(&config_dir, &state);
+        if idpel_count > 0 {
+            results.insert("idpel".to_string(), idpel_count);
+        }
+    }
     
     // Check default MPlane file candidates
     let mplane_files = ["Nokia MRBTS info (1).xlsb", "Nokia MRBTS info.xlsb", "Nokia MRBTS info (1).xlsx", "Nokia MRBTS info.xlsx"];
@@ -805,9 +1040,46 @@ pub fn lookup_site(state: State<'_, AppState>, site_id: String) -> Result<Option
     let headers = state.db_headers.lock().unwrap();
     let idx_cache = state.db_indices.lock().unwrap();
     let mplane_map = state.mplane_lookup.lock().unwrap();
-    
-    let sid = site_id.trim().to_uppercase();
+    let idpel_map = state.idpel_lookup.lock().unwrap();
+    let idpel_rev = state.idpel_reverse.lock().unwrap();
+
+    let raw_query = site_id.trim().to_uppercase();
+    let mut sid = raw_query.clone();
+
+    if !db_lookup.contains_key(&sid) && !mplane_map.contains_key(&sid) && !idpel_map.contains_key(&sid) {
+        if let Some(mapped_site) = idpel_rev.get(&raw_query) {
+            sid = mapped_site.clone();
+        } else {
+            let pln_idx_opt = idx_cache.get("PLN_ID").cloned().or_else(|| {
+                headers.iter().position(|h| {
+                    let hu = h.to_uppercase();
+                    hu == "PLN ID" || hu == "IDPEL" || hu == "ID PELANGGAN"
+                })
+            });
+            let site_col_idx = idx_cache.get("SITE_ID").cloned().or_else(|| {
+                headers.iter().position(|h| {
+                    let hu = h.to_uppercase();
+                    hu == "SITE ID*" || hu == "SITE ID MSH"
+                })
+            });
+            if let (Some(p_idx), Some(s_idx)) = (pln_idx_opt, site_col_idx) {
+                for row_vec in db.iter() {
+                    let candidate_pln = row_vec.get(p_idx).map(|v| v.trim().to_uppercase()).unwrap_or_default();
+                    if !candidate_pln.is_empty() && candidate_pln == raw_query {
+                        if let Some(found_sid) = row_vec.get(s_idx).map(|v| v.trim().to_uppercase()) {
+                            if !found_sid.is_empty() {
+                                sid = found_sid;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let mplane_info = mplane_map.get(&sid);
+    let cached_idpel = idpel_map.get(&sid).cloned();
 
     if let Some(&idx) = db_lookup.get(&sid) {
         if let Some(row_vec) = db.get(idx) {
@@ -869,6 +1141,16 @@ pub fn lookup_site(state: State<'_, AppState>, site_id: String) -> Result<Option
             out.insert("RTS NEW".to_string(), gk("RTS_NEW", "RTS NEW"));
             out.insert("TLP".to_string(), g_idx(tlp_idx));
 
+            let db_pln_id = idx_cache
+                .get("PLN_ID")
+                .map(|&i| g_idx(i))
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| g("PLN ID"));
+            let resolved_idpel = cached_idpel.filter(|v| !v.is_empty()).unwrap_or(db_pln_id);
+            if !resolved_idpel.is_empty() {
+                out.insert("ID Pelanggan (PLN)".to_string(), resolved_idpel);
+            }
+
             if let Some(mp) = mplane_info {
                 out.insert("IP Mplane BTS".to_string(), mp.ip_mplane_bts.clone());
                 out.insert("Mplane IP Address".to_string(), mp.mplane_ip_address.clone());
@@ -878,16 +1160,21 @@ pub fn lookup_site(state: State<'_, AppState>, site_id: String) -> Result<Option
 
             return Ok(Some(out));
         }
-    } else if let Some(mp) = mplane_info {
+    } else if mplane_info.is_some() || cached_idpel.is_some() {
         let mut out = HashMap::new();
         out.insert("Site ID (New)".to_string(), sid.clone());
-        out.insert("Site Name".to_string(), mp.name.clone());
-        out.insert("Cluster (MC)".to_string(), mp.mc_cluster.clone());
-        out.insert("Area".to_string(), mp.circle.clone());
-        out.insert("IP Mplane BTS".to_string(), mp.ip_mplane_bts.clone());
-        out.insert("Mplane IP Address".to_string(), mp.mplane_ip_address.clone());
-        out.insert("Netact MRBTS".to_string(), mp.netact_mrbts.clone());
-        out.insert("BSC Name".to_string(), mp.bsc_name.clone());
+        if let Some(idpel_val) = cached_idpel {
+            out.insert("ID Pelanggan (PLN)".to_string(), idpel_val);
+        }
+        if let Some(mp) = mplane_info {
+            out.insert("Site Name".to_string(), mp.name.clone());
+            out.insert("Cluster (MC)".to_string(), mp.mc_cluster.clone());
+            out.insert("Area".to_string(), mp.circle.clone());
+            out.insert("IP Mplane BTS".to_string(), mp.ip_mplane_bts.clone());
+            out.insert("Mplane IP Address".to_string(), mp.mplane_ip_address.clone());
+            out.insert("Netact MRBTS".to_string(), mp.netact_mrbts.clone());
+            out.insert("BSC Name".to_string(), mp.bsc_name.clone());
+        }
         return Ok(Some(out));
     }
     Ok(None)
@@ -1039,6 +1326,8 @@ fn build_site_status_entry(
     let rts = resolve_master_field(row, &[&["RTS"], &["RTS", "NAME"]], &[]);
     let rem = resolve_master_field(row, &[&["REMARK"], &["REMARKS"]], &[]);
     let rca = extract_master_rca(row);
+    let rca2 = extract_master_rca2(row);
+    let rca3 = extract_master_rca3(row);
     let imp = resolve_master_field(row, &[&["IMPACT", "SITE"], &["IMPACT"]], &[]);
     let start_ts = parse_start_timestamp(&st, formats, last_fmt_idx);
 
@@ -1054,6 +1343,8 @@ fn build_site_status_entry(
         agging: agg,
         remark: rem,
         rca,
+        rca2,
+        rca3,
         start_timestamp: start_ts,
         old_site: ol,
         category: cat,
@@ -1367,10 +1658,13 @@ pub struct SiteEditData {
     pub rts_name: String, pub rts_email: String, pub rts_phone: String, pub rts_new: String,
     pub te_name: String, pub te_phone: String, pub te_email: String,
     pub cme_name: String, pub cme_phone: String, pub cme_email: String,
+    #[serde(default)]
+    pub id_pelanggan: String,
 }
 
 #[tauri::command]
-pub fn update_site_db(state: State<'_, AppState>, edit_data: SiteEditData) -> Result<(), String> {
+pub fn update_site_db(app: tauri::AppHandle, state: State<'_, AppState>, edit_data: SiteEditData) -> Result<(), String> {
+    use tauri::Manager;
     let mut db = state.db_df.lock().unwrap();
     let headers = state.db_headers.lock().unwrap();
     let idx_cache = state.db_indices.lock().unwrap();
@@ -1407,6 +1701,22 @@ pub fn update_site_db(state: State<'_, AppState>, edit_data: SiteEditData) -> Re
                 update_field(row_vec, "FM_OFFICE", &edit_data.fm_office);
                 update_field(row_vec, "HOST_NAME", &edit_data.host_name);
                 update_field(row_vec, "TLP", &edit_data.tlp);
+                update_field(row_vec, "PLN_ID", &edit_data.id_pelanggan);
+
+                // Update persistent IDPEL lookup cache cleanly
+                {
+                    let mut idpel_map = state.idpel_lookup.lock().unwrap();
+                    let clean_idpel = edit_data.id_pelanggan.trim().to_string();
+                    if clean_idpel.is_empty() {
+                        idpel_map.remove(&sid_upper);
+                    } else {
+                        idpel_map.insert(sid_upper.clone(), clean_idpel);
+                    }
+                    *state.idpel_reverse.lock().unwrap() = rebuild_idpel_reverse(&idpel_map);
+                    if let Ok(config_dir) = app.path().app_config_dir() {
+                        let _ = save_idpel_cache_to_dir(&config_dir, &idpel_map);
+                    }
+                }
 
                 // Fallback for fields not in cache
                 let try_update_raw = |row: &mut Vec<String>, k_match: &str, new_val: &str| {
@@ -2006,5 +2316,36 @@ mod tests {
         assert_eq!(entry.traffic, "VERY HIGH");
         assert_eq!(entry.site_class, "A");
         assert_eq!(entry.rts, "Jujuk Ahmad Afif");
+    }
+
+    #[test]
+    fn formats_idpel_cells_without_scientific_notation_and_roundtrips_cache() {
+        assert_eq!(
+            format_idpel_cell(&Data::Float(521030123456.0)),
+            "521030123456"
+        );
+        assert_eq!(format_idpel_cell(&Data::String(" '521030999888 ".to_string())), "521030999888");
+        assert_eq!(format_idpel_cell(&Data::String("0".to_string())), "");
+
+        let hdrs = vec!["No".to_string(), "New Site".to_string(), "ID Pelanggan".to_string()];
+        assert_eq!(detect_idpel_columns(&hdrs), (Some(1), Some(2)));
+
+        let temp_dir = std::env::temp_dir().join("cjhelper_idpel_cache_test");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let state = AppState::default();
+        let mut initial = HashMap::new();
+        initial.insert("14BAG0001".to_string(), "521030123456".to_string());
+        save_idpel_cache_to_dir(&temp_dir, &initial).unwrap();
+
+        assert_eq!(apply_idpel_cache_from_dir(&temp_dir, &state), 1);
+        assert_eq!(
+            state.idpel_lookup.lock().unwrap().get("14BAG0001").map(String::as_str),
+            Some("521030123456")
+        );
+        assert_eq!(
+            state.idpel_reverse.lock().unwrap().get("521030123456").map(String::as_str),
+            Some("14BAG0001")
+        );
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

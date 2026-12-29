@@ -27,8 +27,10 @@ export function renderRemarksTemplate() {
           </div>
           <input class="sinput" id="remarks-search" placeholder="New Site / Site Name / Cluster / RTS / RCA / Remark..." />
           <button type="button" class="tbtn-clr" id="btn-remarks-reset">Reset</button>
-          <span id="remarks-copy-hint" class="st-copy-hint ml-auto">Output: NEW_SITE [RCA] REMARK</span>
+          <span id="remarks-copy-hint" class="st-copy-hint ml-auto">Output: NEW_SITE [RCA1 #2[RCA2] #3[RCA3]] REMARK</span>
         </div>
+        <datalist id="remarks-rca2-list"></datalist>
+        <datalist id="remarks-rca3-list"></datalist>
         <div class="scroll-y flex-1">
           <table class="dt remarks-table">
             <thead>
@@ -40,6 +42,8 @@ export function renderRemarksTemplate() {
                 <th>RTS</th>
                 <th>Aging</th>
                 <th>RCA</th>
+                <th>RCA 2</th>
+                <th>RCA 3</th>
                 <th>Remark</th>
                 <th>Hide</th>
                 <th>Clarity</th>

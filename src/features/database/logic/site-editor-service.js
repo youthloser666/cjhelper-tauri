@@ -28,6 +28,11 @@ export const EDITOR_FIELD_DEFS = Object.freeze([
   { key: 'cme_name', inputId: 'dbe-cme-name', queries: ['CME Name', 'CME_NAME', ['CME', 'NAME']] },
   { key: 'cme_phone', inputId: 'dbe-cme-phone', queries: ['CME Phone', 'CME_PHONE', ['CME', 'PHONE']] },
   { key: 'cme_email', inputId: 'dbe-cme-email', queries: ['CME Email', 'CME_EMAIL', ['CME', 'EMAIL']] },
+  {
+    key: 'id_pelanggan',
+    inputId: 'dbe-id-pelanggan',
+    queries: ['ID Pelanggan (PLN)', 'IDPEL', 'PLN ID', ['ID', 'PELANGGAN'], ['IDPEL'], ['PLN', 'ID']],
+  },
 ]);
 
 export const LOOKUP_FIELD_DEFS = Object.freeze([
@@ -54,6 +59,7 @@ export const LOOKUP_FIELD_DEFS = Object.freeze([
   ['ip-mplane-bts', 'IP Mplane BTS'],
   ['netact-mrbts', 'Netact MRBTS'],
   ['mplane-ip-address', 'Mplane IP Address'],
+  ['id-pelanggan', 'ID Pelanggan (PLN)'],
 ]);
 
 /**

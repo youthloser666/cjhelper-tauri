@@ -6,24 +6,39 @@ import { renderRemarksTemplate } from '../../../src/features/remarks/ui/remarks.
 import { resolveStatusBadges } from '../../../src/features/site-status/logic/status-filter.js';
 import { createStorageAdapter } from '../../../src/shared/adapters/storage-adapter.js';
 import {
+  DEFAULT_PROGRESS_DISPATCHING_SUBRCA,
+  DEFAULT_RCA2_OPTIONS,
+  DEFAULT_RCA3_OPTIONS,
+  RCA2_OVERRIDES_STORAGE_KEY,
+  RCA3_OVERRIDES_STORAGE_KEY,
   RCA_OPTIONS,
   RCA_OVERRIDES_STORAGE_KEY,
   REMARK_OVERRIDES_STORAGE_KEY,
   applyRemarkOverridesToFlashRows,
   applyRemarkOverridesToStatuses,
+  clearAllRca2Overrides,
+  clearAllRca3Overrides,
   clearAllRcaOverrides,
   clearAllRemarkOverrides,
+  clearRca2Override,
+  clearRca3Override,
   clearRcaOverride,
   clearRemarkOverride,
   filterRemarkEntries,
   formatHideSiteCommand,
   formatRemarksCopyOutput,
   getRcaOptionByCode,
+  loadRca2Overrides,
+  loadRca3Overrides,
   loadRcaOverrides,
   loadRemarkOverrides,
   normalizeRcaCode,
+  pruneRecoveredRca2Overrides,
+  pruneRecoveredRca3Overrides,
   pruneRecoveredRcaOverrides,
   pruneRecoveredRemarkOverrides,
+  setRca2Override,
+  setRca3Override,
   setRcaOverride,
   setRemarkOverride,
 } from '../../../src/features/remarks/logic/remark-override-service.js';
@@ -151,7 +166,7 @@ describe('remarks clipboard copy output (NEW_SITE REMARK)', () => {
     const output = formatRemarksCopyOutput(entries);
     assert.equal(
       output,
-      '14DMK0078 #PD team onsite cek genset\n15BTL0011 #PD spare part CPRI Faulty'
+      '14DMK0078 #PD #2[Progress dispatching] #3[Progress dispatching] team onsite cek genset\n15BTL0011 #PD #2[Progress dispatching] #3[Progress dispatching] spare part CPRI Faulty'
     );
     assert.equal(formatRemarksCopyOutput([{ new_site: '14KND0001', remark: '0' }]), '');
   });
@@ -244,11 +259,11 @@ describe('remarks RCA classification & Telegram copy format', () => {
     assert.equal(
       formatRemarksCopyOutput(initialEntries),
       [
-        '14KND0021 #PD Progress dispatch gate',
+        '14KND0021 #PD #2[Progress dispatching] #3[Progress dispatching] Progress dispatch gate',
         '14BRS0051 #T Suspect FOC',
         '14STG0029 #S Battery hilang',
         '14SMG0189 #A tim onsite limited access',
-        '14UNR0044 #PD Cek normalisasi others',
+        '14UNR0044 #PD #2[Progress dispatching] #3[Progress dispatching] Cek normalisasi others',
       ].join('\n')
     );
 
@@ -258,19 +273,26 @@ describe('remarks RCA classification & Telegram copy format', () => {
       { status: 'DOWN', new_site: '14MIX0003', cluster: 'A', rts: 'R1', remark: 'Team onsite', rca: '' },
     ]);
     assert.deepEqual(
-      independentMix.map((item) => [item.new_site, item.rcaCode, item.remark, item.isOverridden]),
+      independentMix.map((item) => [
+        item.new_site,
+        item.rcaCode,
+        item.rca2,
+        item.rca3,
+        item.remark,
+        item.isOverridden,
+      ]),
       [
-        ['14MIX0001', '#PD', 'Follow Up Team', false],
-        ['14MIX0002', '#P', 'Follow Up Team', false],
-        ['14MIX0003', '#PD', 'Team onsite', false],
+        ['14MIX0001', '#PD', DEFAULT_PROGRESS_DISPATCHING_SUBRCA, DEFAULT_PROGRESS_DISPATCHING_SUBRCA, 'Follow Up Team', false],
+        ['14MIX0002', '#P', '', '', 'Follow Up Team', false],
+        ['14MIX0003', '#PD', DEFAULT_PROGRESS_DISPATCHING_SUBRCA, DEFAULT_PROGRESS_DISPATCHING_SUBRCA, 'Team onsite', false],
       ]
     );
     assert.equal(
       formatRemarksCopyOutput(independentMix),
       [
-        '14MIX0001 #PD Follow Up Team',
+        '14MIX0001 #PD #2[Progress dispatching] #3[Progress dispatching] Follow Up Team',
         '14MIX0002 #P Follow Up Team',
-        '14MIX0003 #PD Team onsite',
+        '14MIX0003 #PD #2[Progress dispatching] #3[Progress dispatching] Team onsite',
       ].join('\n')
     );
 
@@ -374,11 +396,15 @@ describe('remarks RCA classification & Telegram copy format', () => {
       'RTS',
       'Aging',
       'RCA',
+      'RCA 2',
+      'RCA 3',
       'Remark',
       'Hide',
       'Clarity',
     ]);
-    assert.ok(templateHtml.includes('Output: NEW_SITE [RCA] REMARK'));
+    assert.ok(templateHtml.includes('id="remarks-rca2-list"'));
+    assert.ok(templateHtml.includes('id="remarks-rca3-list"'));
+    assert.ok(templateHtml.includes('Output: NEW_SITE [RCA1 #2[RCA2] #3[RCA3]] REMARK'));
 
     const allTenEntries = RCA_OPTIONS.map((option, idx) => ({
       new_site: `14TST00${String(idx + 1).padStart(2, '0')}`,
@@ -389,12 +415,75 @@ describe('remarks RCA classification & Telegram copy format', () => {
     const tenLines = formatRemarksCopyOutput(allTenEntries).split('\n');
     assert.equal(tenLines.length, 10);
     RCA_OPTIONS.forEach((option, idx) => {
-      assert.equal(
-        tenLines[idx],
-        `14TST00${String(idx + 1).padStart(2, '0')} ${option.code} note ${option.label} line`
-      );
+      const expectedLine =
+        option.code === '#PD'
+          ? `14TST00${String(idx + 1).padStart(2, '0')} #PD #2[Progress dispatching] #3[Progress dispatching] note ${option.label} line`
+          : `14TST00${String(idx + 1).padStart(2, '0')} ${option.code} note ${option.label} line`;
+      assert.equal(tenLines[idx], expectedLine);
       assert.ok(!tenLines[idx].includes('  '), 'Must not contain double spaces');
     });
+
+    // Multi-tier RCA2/RCA3 Master extraction, overrides, NONE sentinel, Revert & #2[]/#3[] Copy format
+    assert.ok(DEFAULT_RCA2_OPTIONS.includes('PLN_Issue'));
+    assert.ok(DEFAULT_RCA3_OPTIONS.includes('PLN Long Outage'));
+    const subRcaStorage = createMemoryStorage();
+    const subRcaAdapter = createStorageAdapter({ backend: subRcaStorage });
+    const subStatuses = [
+      {
+        status: 'DOWN',
+        new_site: '14KDS0027',
+        cluster: 'Kudus',
+        rts: 'Jujuk',
+        rca: 'Power',
+        rca2: 'PLN_Issue',
+        rca3: 'PLN Long Outage',
+        remark: 'team onsite power',
+      },
+      {
+        status: 'DOWN',
+        new_site: '14DMK0078',
+        cluster: 'Demak',
+        rts: 'Jujuk',
+        rca: '',
+        rca2: '',
+        rca3: '',
+        remark: '',
+      },
+    ];
+
+    let rca2Ov = loadRca2Overrides(subRcaAdapter);
+    let rca3Ov = loadRca3Overrides(subRcaAdapter);
+    const subInitial = filterRemarkEntries(subStatuses, { rca2Overrides: rca2Ov, rca3Overrides: rca3Ov });
+    assert.equal(
+      formatRemarksCopyOutput(subInitial),
+      [
+        '14DMK0078 #PD #2[Progress dispatching] #3[Progress dispatching] Follow Up Team',
+        '14KDS0027 #P #2[PLN_Issue] #3[PLN Long Outage] team onsite power',
+      ].join('\n')
+    );
+
+    // Override RCA2 -> custom text & clear RCA3 -> NONE sentinel over auto #PD default
+    rca2Ov = setRca2Override(subRcaAdapter, rca2Ov, '14KDS0027', 'Non_PLN_Issue', { rawRca2: 'PLN_Issue' });
+    rca3Ov = setRca3Override(subRcaAdapter, rca3Ov, '14DMK0078', '', { rawRca3: DEFAULT_PROGRESS_DISPATCHING_SUBRCA });
+    assert.equal(subRcaStorage.getItem(RCA2_OVERRIDES_STORAGE_KEY).includes('Non_PLN_Issue'), true);
+    assert.equal(subRcaStorage.getItem(RCA3_OVERRIDES_STORAGE_KEY).includes('NONE'), true);
+
+    const subEdited = filterRemarkEntries(subStatuses, { rca2Overrides: rca2Ov, rca3Overrides: rca3Ov });
+    assert.equal(
+      formatRemarksCopyOutput(subEdited),
+      [
+        '14DMK0078 #PD #2[Progress dispatching] Follow Up Team',
+        '14KDS0027 #P #2[Non_PLN_Issue] #3[PLN Long Outage] team onsite power',
+      ].join('\n')
+    );
+
+    // Prune recovered & clear/revert
+    rca2Ov = pruneRecoveredRca2Overrides([{ status: 'UP', new_site: '14KDS0027' }], rca2Ov, subRcaAdapter);
+    assert.deepEqual(rca2Ov, {});
+    rca3Ov = clearRca3Override(subRcaAdapter, rca3Ov, '14DMK0078');
+    assert.deepEqual(rca3Ov, {});
+    assert.deepEqual(clearAllRca2Overrides(subRcaAdapter), {});
+    assert.deepEqual(clearAllRca3Overrides(subRcaAdapter), {});
 
     // Option A fallback when RCA is empty + empty remark omission
     const mixedOutput = formatRemarksCopyOutput([
